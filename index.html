@@ -119,7 +119,7 @@ a { color: var(--accent); }
 </style>
 <style>
 /* Public skin: a TradingView-like dark layout. Toolbar on top, chart fills the screen,
-   indicators open in a dialog, the multi-timeframe board stays under the chart. */
+   indicators open in a dialog, the lower pane height is dragged. */
 html:root {
   --bg: #131722; --surface: #131722; --ink: #d1d4dc; --muted: #868b98; --line: #2a2e39; --accent: #2962ff;
   --up: #089981; --down: #f23645; --upT: #22ab94; --downT: #f7525f; --flag-g: #22ab94; --flag-r: #f7525f;
@@ -156,20 +156,31 @@ body { background: #0c0e15; font-size: 13px; }
 .bar { display: none !important; }
 #banner, .banner { display: none !important; }   /* the small snapshot badge on the chart says the data time */
 
-/* chart area */
+/* chart area: the page does not scroll; toolbar, price pane, divider, lower pane fill the screen */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.wrap { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: 0; }
 .panel { border: 0; border-radius: 0; background: var(--surface); }
-.wrap > .panel { border-bottom: 1px solid var(--line); }
-#mainchart { height: calc(100vh - 44px - 200px); height: calc(100dvh - 44px - 200px); min-height: 300px; }
-#wtchart { height: 170px; border-top: 1px solid var(--line); }
+.wrap > .panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.wrap > .panel > .chartbox:first-of-type { flex: 1 1 auto; min-height: 0; }
+#mainchart { height: 100% !important; min-height: 0 !important; }
+.wrap > .panel > .chartbox:last-child { flex: none; height: var(--lowH, 170px); }
+#wtchart { height: 100% !important; border-top: 0; }
+#tvsplit { flex: none; height: 7px; cursor: row-resize; touch-action: none; background: #131722; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); position: relative; }
+#tvsplit::after { content: ""; position: absolute; left: 50%; top: 2px; width: 36px; height: 2px; margin-left: -18px; border-radius: 1px; background: #434651; }
+#tvsplit:hover, #tvsplit:active { background: #1e222d; }
+.sec, #tvfoot { display: none !important; }   /* no multi-timeframe table */
 .readout { top: 6px; left: 8px; font-size: 12px; }
 .pane-label { left: 8px; top: 28px; }
 .controls { position: absolute; z-index: 7; left: 4px; right: 70px; top: 2px; margin: 0; gap: 2px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .controls::-webkit-scrollbar { display: none; }
-.controls .seg { flex: none; }
-.controls .seg button { white-space: nowrap; }
-.controls .seg { border: 0; background: transparent; }
-.controls .seg button { min-height: 24px; height: 24px; padding: 0 7px; font-size: 11.5px; border: 0; color: var(--muted); background: transparent; }
+.controls .seg[hidden] { display: inline-flex !important; }   /* every family's lower panes in one row */
+.controls .seg { flex: none; border: 0; background: transparent; }
+.controls .seg button.tvdup { display: none; }
+.controls .seg button { white-space: nowrap; min-height: 24px; height: 24px; padding: 0 7px; font-size: 11.5px; border: 0; color: var(--muted); background: transparent; }
 .controls .seg button[aria-pressed="true"] { color: var(--ink); background: #2a2e39; border-radius: 3px; }
+body:not([data-lf="mw"]) #paneseg button[aria-pressed="true"], body:not([data-lf="rv"]) #panesegR button[aria-pressed="true"],
+body:not([data-lf="bh"]) #panesegB button[aria-pressed="true"] { color: var(--muted); background: transparent; }
+body[data-lf="cc"] #tvccseg button { color: var(--ink); background: #2a2e39; border-radius: 3px; }
 .controls > label.chk, .controls > .chipbtn { display: none !important; }
 .snapbadge { background: #1e222d; border-color: var(--line); font-size: 11px; padding: 1px 8px; opacity: .85; }
 .overlaymsg { background: color-mix(in srgb, #131722 88%, transparent); }
@@ -195,18 +206,12 @@ body.tv-ind #tvback { display: block; }
 #indbox .tvgrp { padding: 12px 16px 2px; font-size: 11px; color: var(--muted); letter-spacing: .04em; }
 #indbox input[type=checkbox] { accent-color: #2962ff; width: 16px; height: 16px; }
 
-/* multi-timeframe board */
-.sec { margin: 0; padding: 8px 8px 0; }
-#boardTitle { font-size: 12px; color: var(--muted); font-weight: 500; margin: 0 0 4px; }
-.tablewrap { border: 1px solid var(--line); border-radius: 4px; }
-table { font-size: 12.5px; }
-th, td { padding: 6px 10px; }
-#tvfoot { padding: 10px 10px 0; font-size: 11px; color: var(--muted); }
-#tvfoot details { margin: 0; display: inline; }
+#indbox .optrow + .indhead, #btnPreset, #btnIndOff { display: none !important; }
+#tvclear { flex: none; font: inherit; font-size: 12px; color: var(--ink); background: transparent; border: 1px solid #363a45; border-radius: 4px; height: 34px; padding: 0 10px; cursor: pointer; }
+#tvindnote { margin: 10px 16px 0; font-size: 11px; color: var(--muted); }
 
 @media (max-width: 760px) {
-  #mainchart { height: calc(100vh - 44px - 150px); height: calc(100dvh - 44px - 150px); min-height: 260px; }
-  #wtchart { height: 130px; }
+  #tvsplit { height: 12px; }
   #tvbar .seg button { padding: 0 6px; }
   #tvbar .px b { font-size: 14px; }
   #indbox { top: 8px; max-height: calc(100dvh - 16px); }
@@ -239,7 +244,7 @@ th, td { padding: 6px 10px; }
   <div class="controls">
     <div class="seg" role="group" aria-label="下段" id="paneseg"><button type="button" data-pane="cb">Cipher B</button><button type="button" data-pane="wt">WaveTrend(旗)</button><button type="button" data-pane="rsi">RSI・SST</button></div>
     <div class="seg" role="group" aria-label="下段" id="panesegR" hidden><button type="button" data-pane="rsi">RSI</button><button type="button" data-pane="fund">資金調達率・建玉</button><button type="button" data-pane="fng">恐怖強欲</button><button type="button" data-pane="sil">含み損の割合</button><button type="button" data-pane="mvrvp">MVRV</button><button type="button" data-pane="macd">MACD</button><button type="button" data-pane="prem">プレミアム</button><button type="button" data-pane="cvd">CVD 先物・現物</button><button type="button" data-pane="ls">ロング/ショート</button><button type="button" data-pane="tx">取引件数</button></div>
-    <div class="seg" role="group" aria-label="下段" id="panesegB" hidden><button type="button" data-pane="cvd">CVD</button><button type="button" data-pane="rsi">RSI</button><button type="button" data-pane="macd">MACD</button><button type="button" data-pane="mfi">MFI</button></div>
+    <div class="seg" role="group" aria-label="下段" id="panesegB" hidden><button type="button" data-pane="cvd">CVD</button><button type="button" data-pane="rsi">RSI</button><button type="button" data-pane="macd">MACD</button><button type="button" data-pane="mfi">MFI</button><button type="button" data-pane="escgo">ESCGO</button></div>
     <label class="chk" title="価格の目盛りを対数にします(同じ % の値動きが同じ高さ)。分析者ごとに覚えます。Crypto Rover は対数から始まります"><input type="checkbox" id="optLog"> 対数目盛</label>
     <button type="button" class="chipbtn" id="btnLatest">最新の足へ</button>
     <button type="button" class="chipbtn" id="btnOlder" title="この時間軸の足を、さらに 1000 本さかのぼって読みます">過去を読み足す</button>
@@ -317,12 +322,15 @@ th, td { padding: 6px 10px; }
       <label class="chk" data-an="mw" title="DonovanWall の Gaussian Channel。画面に設定は出ないので既定値(hlc3・4 極・期間 144・幅 1.414)。中央線が下向きの区間は赤。彼は 3D と 2W で使う"><input type="checkbox" id="ind_rxGauss"> Gaussian Channel(GC [DW])</label>
       <label class="chk" data-an="mw" title="週足で、底の前の最後の戻り高値(週の終値の山)に緑の線。週の終値がこれを上抜けたら底の確認。52 週たっていない底は「仮」"><input type="checkbox" id="ind_rxLH"> 底の確認線(最後の lower high)</label>
       <label class="chk" data-an="mw" title="直近 2 つの山と谷(前後 10 本)の三角形の高さを、下の線・上の線から写した目標(1D まで)"><input type="checkbox" id="ind_rxMM"> 三角形のメジャードムーブ</label>
-      <label class="chk" data-an="mw" title="山・谷(前後 3 本)が 1.2% 以内に 2 つ以上集まった価格帯。彼が収録前に引いておくグレーの箱の代わり"><input type="checkbox" id="ind_rxBox"> グレーの箱(山・谷の集まり)</label>
+      <label class="chk" data-an="mw" title="山・谷(前後 3 本)が 0.1×ATR 以内に 2 つ以上集まった価格帯。彼が収録前に引いておくグレーの箱の代わり"><input type="checkbox" id="ind_rxBox"> グレーの箱(山・谷の集まり)</label>
+      <label class="chk" data-an="mw" title="下段の RSI・SST に、彼が手で引いた RSI の段(1D 34.34、1W 62.09・44.8・41.9)。1D では RSI が 34.34 を割った足に赤い縦線"><input type="checkbox" id="ind_rxRsiLv"> RSI の段と 34.34 割れ(下段)</label>
+      <label class="chk" data-an="mw" title="下段の RSI・SST に、大きい天井と後の低い天井、天井の後の安値と後の高い安値を結ぶ線と頂点の値(1W は前後 3 本、1D は前後 5 本)"><input type="checkbox" id="ind_rxRsiTri"> RSI の三角(下段)</label>
       <label class="chk" data-an="bh" title="前の日足・週足・月足の始値(ひげではなく実体の端)。彼の Daily(緑)・Weekly(オレンジ)・Monthly の線"><input type="checkbox" id="ind_rxOpen"> 前の足の始値(Daily・Weekly・Monthly)</label>
       <label class="chk" data-an="bh" title="直近の確定した山か谷(前後 10 本)を終点、その前 250 本の一番端を始点にしたフィボ。0.618・0.65(黄)、0.5(緑)、0.786・0.854(青)。拡張 1・1.618 は対数表示なら比で計算"><input type="checkbox" id="ind_rxFib"> インパルスのフィボ(2波の5段と拡張)</label>
       <label class="chk" data-an="bh" title="直近 400 本で一番安い足(投げ売りの安値)から最新の足までの出来高プロファイル。赤 = POC、青 = VAH・VAL"><input type="checkbox" id="ind_rxCVP"> 投げ売り安値からの VP</label>
       <label class="chk" data-an="bh" title="日足の最高値から、その後の山の上をなでる線。対数表示なら対数で引く(4h 以上)"><input type="checkbox" id="ind_rxAth"> ATH からの線</label>
       <label class="chk" data-an="bh" title="直近 2 つの山と谷(前後 10 本)の三角形と、最初の山での開きを写した目標"><input type="checkbox" id="ind_rxTri"> 三角形と開きの目標</label>
+      <label class="chk" data-an="bh" title="下段の RSI か MFI で、直近 20 本より前の 120 本の一番高い値に横線。今の山と比べる(価格が高値更新で指標が下なら弱気ダイバ)"><input type="checkbox" id="ind_rxPeak"> 指標の前の山(下段)</label>
     </div>
   </details>
 
@@ -923,13 +931,12 @@ var BH = (function () {
     const out = F(c.length), tp = new Float64Array(c.length), up = new Float64Array(c.length), dn = new Float64Array(c.length);
     for (let i = 0; i < c.length; i++) {
       tp[i] = (h[i] + l[i] + c[i]) / 3;
-      if (i > 0) { const d = tp[i] - tp[i - 1]; up[i] = d > 0 ? tp[i] * v[i] : 0; dn[i] = d < 0 ? tp[i] * v[i] : 0; }
+      if (i > 0) { const d = tp[i] - tp[i - 1], e = 1e-9 * Math.abs(tp[i]); up[i] = d > e ? tp[i] * v[i] : 0; dn[i] = d < -e ? tp[i] * v[i] : 0; }   // equal typical prices stay equal after rounding noise
     }
-    let su = 0, sd = 0;
-    for (let i = 1; i < c.length; i++) {
-      su += up[i]; sd += dn[i];
-      if (i > n) { su -= up[i - n]; sd -= dn[i - n]; }
-      if (i >= n) out[i] = sd > 0 ? 100 - 100 / (1 + su / sd) : 100;
+    for (let i = n; i < c.length; i++) {   // window sums from scratch: a running sum drifts, and the result then depends on the price scale
+      let su = 0, sd = 0;
+      for (let k = i - n + 1; k <= i; k++) { su += up[k]; sd += dn[k]; }
+      out[i] = sd > 0 ? 100 - 100 / (1 + su / sd) : 100;
     }
     return out;
   }
@@ -1869,6 +1876,7 @@ var RX = (function () {
     const apexI = sA !== sB ? (b1[1] - a1[1] + a1[0] * sA - b1[0] * sB) / (sA - sB) : Infinity;
     const atI = a1[0], opening = U(atI) - Lw(atI);
     const up = U(last), dn = Lw(last);
+    if (!(up > dn) || !(opening > 0)) return null;   // the lines met before now (or the first top is under the lower line): no live triangle
     return { a1, a2, b1, b2, sA, sB, shape, apexI, opening, atI, upperNow: up, lowerNow: dn, targetUp: up + opening, targetDn: dn - opening };
   }
 
@@ -2148,7 +2156,7 @@ var RX = (function () {
   const RPANES = ['rsi', 'fund', 'fng', 'sil', 'macd', 'prem', 'cvd', 'ls', 'tx', 'mvrvp'];
   const RCOL = { log9: '#c2185b', cvdd: '#8d6e63', rpa: '#64b5f6', 200: '#2ebd85', 300: '#ef8a00', 350: '#7e57c2', 400: '#00897b', 450: '#e53935', gp: '#2e9e44', rp: '#2962ff', cvdd: '#8d6e63' };
   const BKEYS = ['bhCZ', 'bhGP', 'bhAV', 'bhVP', 'bhNP', 'bhHTF', 'bhTL', 'bhSMA', 'bhSFP', 'bhLQ', 'bhMO', 'bhDF', 'bhTG', 'bhAX'];
-  const BPANES = ['cvd', 'rsi', 'macd', 'mfi'];
+  const BPANES = ['cvd', 'rsi', 'macd', 'mfi', 'escgo'];
   /* Liquidity / Monthly / Fib labels by timeframe = share of his videos on that timeframe showing the label on the right edge (frame OCR, ocr_tally.md):
      Liquidity 1h 19%, 4h 24%, 1D 17%, 1W 1 of 12; Monthly 4h 12%, 1D 13% (1h 9%); Fib 0.618 1h 26%, 4h 16%. Targets: 'target' is said in 96% of videos. */
   const BPRESET = {
@@ -2190,9 +2198,12 @@ var RX = (function () {
     if (saved.indB && saved.indB[tf]) for (const k of BKEYS) if (typeof saved.indB[tf][k] === 'boolean') state.indB[tf][k] = saved.indB[tf][k];
     if (oldSave) state.indB[tf].bhSFP = false;
   }
-  const isBH = () => state.analyst === 'bh';
-  const isRV = () => state.analyst === 'rv';
-  const isCC = () => state.analyst === 'cc';
+  let UCTX = '';   // '' = main chart: a family draws when one of its keys is on; 'low' = lower pane: state.analyst picks it
+  const famOn = (f) => { try { if (f === 'bh') return BKEYS.some((k) => state.indB[state.tf][k]) || !!state.divB; if (f === 'rv') return RKEYS.some((k) => state.indR[k]); if (f === 'cc') return CKEYS.some((k) => state.indC[k]); } catch (e) { return false; } return false; };
+  const isBH = () => (UCTX ? state.analyst === 'bh' : famOn('bh'));
+  const isRV = () => (UCTX ? state.analyst === 'rv' : famOn('rv'));
+  const isCC = () => (UCTX ? state.analyst === 'cc' : famOn('cc'));
+  window.__mwU = { famOn };
   let symSaved = state.sym;   // a symbol given in the address (#sym-...) is not remembered
   function save() {
     try { localStorage.setItem(LSKEY, JSON.stringify({ v: SV, sym: symSaved, tf: state.tf, pane: state.pane, flags: state.flags, rec: state.rec, ma: state.ma, piv: state.piv, rsiDiv: state.rsiDiv, ind: state.ind, analyst: state.analyst, paneB: state.paneB, divB: state.divB, indB: state.indB, indR: state.indR, paneR: state.paneR, cmpR: state.cmpR, logS: state.logS, indC: state.indC })); } catch (e) { /* storage may be off */ }
@@ -2298,8 +2309,8 @@ var RX = (function () {
       sst, pivLab: MW.pivotLabels(sst.hi, sst.lo), wtf, flags: MW.flagDots(wtf.wt1, wtf.wt2),
       ichi: MW.ichimoku(B.h, B.l, B.c), bmsb: MW.bmsb(wk, B.t, W.t, W.c), smc: MW.smc(B.o, B.h, B.l, B.c),
       cb: MW.cipherB(B.o, B.h, B.l, B.c), ca: MW.cipherA(B.o, B.h, B.l, B.c), rd: MW.rsiDivergence(B.h, B.l, B.c),
-      bh: isBH() ? BH.analyze(tf, B, S['1D'], S['1W'], S['1h'], S['4h'], TFSEC[tf]) : null,   // only while BitcoinHyper is shown
-      rv: isRV() ? { rsi: MW.rsi(B.c, 14), div: RV.rsiDivConfirmed(B.o, B.h, B.l, B.c, hiTf ? { lbR: 2 } : {}) } : null,
+      bh: (famOn('bh') || state.analyst === 'bh') ? BH.analyze(tf, B, S['1D'], S['1W'], S['1h'], S['4h'], TFSEC[tf]) : null,   // only while BitcoinHyper is shown
+      rv: (famOn('rv') || state.analyst === 'rv') ? { rsi: MW.rsi(B.c, 14), div: RV.rsiDivConfirmed(B.o, B.h, B.l, B.c, hiTf ? { lbR: 2 } : {}) } : null,
     };
   }
   function computeGlobal() {
@@ -2428,7 +2439,7 @@ var RX = (function () {
       rightPriceScale: { borderColor: css('--line'), minimumWidth: narrowB() ? 56 : 78 },
       timeScale: { borderColor: css('--line'), timeVisible: true, secondsVisible: false, rightOffset: 4 },
       crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-      handleScroll: { vertTouchDrag: false },   // a vertical swipe on the chart scrolls the page
+      handleScroll: { vertTouchDrag: true }, handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: true },   // a vertical swipe on the chart scrolls the page
     };
   }
   const main = LightweightCharts.createChart($('mainchart'), chartOptions());
@@ -2437,7 +2448,7 @@ var RX = (function () {
   const FIT_N = 80;
   const candles = main.addCandlestickSeries({ borderVisible: false, autoscaleInfoProvider: (base) => {
     const r = base();
-    if (!fitRecent || !ready) return r;
+    return r;   // TradingView-like: the visible candles only
     const B = S[state.tf], n = B.t.length, vr = main.timeScale().getVisibleLogicalRange();
     if (!vr || !n) return r;
     const hi = Math.min(n - 1, Math.floor(vr.to)), lo = Math.max(0, Math.ceil(vr.from), hi - FIT_N + 1);
@@ -2448,7 +2459,7 @@ var RX = (function () {
     if (isCC()) for (const p of ccInView()) { if (p < mn) mn = p; if (p > mx) mx = p; }
     return { priceRange: { minValue: mn, maxValue: mx }, margins: r && r.margins };
   } });
-  const mkLine = (o) => main.addLineSeries(Object.assign({ lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: (base) => (fitRecent && ready ? null : base()) }, o || {}));
+  const mkLine = (o) => main.addLineSeries(Object.assign({ lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }, o || {}));
   const maA = mkLine(), maB = mkLine();
   const ichiS = { ten: mkLine(), kij: mkLine(), chi: mkLine({ lineStyle: 2 }), sa: mkLine(), sb: mkLine() };
   const bmS = { a: mkLine({ lineWidth: 2 }), b: mkLine({ lineWidth: 2 }) };
@@ -2470,7 +2481,7 @@ var RX = (function () {
   low.priceScale('rvb').applyOptions({ scaleMargins: { top: 0.1, bottom: 0.1 } });
   let rvPL = [];
   // ---------------------------------------------------------------- tools seen in the 5-second frame study (rev_core.js RX). Own row, own saved key, off until turned on.
-  const XKEYS = { mw: ['rxGauss', 'rxLH', 'rxMM', 'rxBox'], bh: ['rxOpen', 'rxFib', 'rxCVP', 'rxAth', 'rxTri'] };
+  const XKEYS = { mw: ['rxGauss', 'rxLH', 'rxMM', 'rxBox', 'rxRsiLv', 'rxRsiTri'], bh: ['rxOpen', 'rxFib', 'rxCVP', 'rxAth', 'rxTri', 'rxPeak'] };
   const XALL = XKEYS.mw.concat(XKEYS.bh), XLS = 'mwlive.rx1';
   let xOn = {};
   try { xOn = JSON.parse(localStorage.getItem(XLS) || '{}') || {}; } catch (e) { xOn = {}; }
@@ -2479,6 +2490,7 @@ var RX = (function () {
   const XCOL = { gp: '#f2c94c', w2a: '#2ebd85', w2b: '#42a5f5', ext: '#ab47bc', daily: '#2ebd85', weekly: '#ef8a00', monthly: '#e53935', poc: '#e53935', va: '#2962ff', ath: '#bdbdbd', tri: '#9e9e9e', gband: '#80cbc4', lh: '#2ebd85', box: '#8a8a8a' };
   const xS = { gMid: mkLine({ lineWidth: 2, lastValueVisible: true, title: 'GC 中央' }), gHi: mkLine(), gLo: mkLine(), ath: mkLine({ lineWidth: 2, lastValueVisible: true, title: 'ATH 線' }), tU: mkLine(), tL: mkLine() };
   let xPL = [];
+  let xLow = { ev: [], tri: null, peak: null, esc: null };   // lower-panel parts of the 5-second study, refilled by setLowerInner
   const wt1S = low.addLineSeries({ lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
   const wt2S = low.addLineSeries({ lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
   const mfiS = low.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false, base: 0 });
@@ -2967,7 +2979,7 @@ var RX = (function () {
       const xh = xOf(h); if (xh != null && xh > 0 && xh < size.width) { ctx.strokeStyle = css('--muted'); ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(xh, 0); ctx.lineTo(xh, size.height); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = css('--muted'); ctx.fillText('半減期', xh + 4, size.height - 36); }
     }
   }
-  layer.fnB = (ctx, size) => (isCC() ? null : isRV() ? paintBottomR(ctx, size) : isBH() ? paintBottomB(ctx, size) : paintBottom(ctx, size)); layer.fnT = (ctx, size) => (isRV() || isCC() ? null : isBH() ? paintTopB(ctx, size) : paintTop(ctx, size));
+  layer.fnB = (ctx, size) => { if (isRV()) paintBottomR(ctx, size); if (isBH()) paintBottomB(ctx, size); paintBottom(ctx, size); }; layer.fnT = (ctx, size) => { if (isBH()) paintTopB(ctx, size); paintTop(ctx, size); };
   function paintLowR(ctx) {
     if (!ready || !isRV() || !state.indR.rvDiv) return;
     const vr = low.timeScale().getVisibleLogicalRange(), R = calc[state.tf], Z = R && R.rv;
@@ -2980,8 +2992,29 @@ var RX = (function () {
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
     }
   }
-  layerLow.fnT = (ctx) => {
+  const lowX = (i) => { const ts = low.timeScale(), f = Math.floor(i), a = ts.logicalToCoordinate(f), b = ts.logicalToCoordinate(f + 1); return a == null || b == null ? null : a + (i - f) * (b - a); };
+  function paintLowX(ctx, sz) {   // 34.34 break bars, RSI triangle, previous oscillator peak (rev_core.js RX)
+    if (!ready) return;
+    const vr = low.timeScale().getVisibleLogicalRange();
+    if (!vr) return;
+    const seg = (i1, v1, i2, v2, col, w, dash) => { const x1 = lowX(i1), x2 = lowX(i2), y1 = wt1S.priceToCoordinate(v1), y2 = wt1S.priceToCoordinate(v2); if (x1 == null || x2 == null || y1 == null || y2 == null) return; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]); };
+    if (xLow.ev.length && sz) {
+      ctx.strokeStyle = '#e53935cc'; ctx.lineWidth = 1.5;
+      for (const i of xLow.ev) { if (i < vr.from - 1 || i > vr.to + 1) continue; const x = lowX(i); if (x == null) continue; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, sz.height); ctx.stroke(); }
+    }
+    const T = xLow.tri;
+    if (T) {
+      const end = isFinite(T.apexI) && T.apexI > T.up[0][0] ? Math.min(T.apexI, S[state.tf].t.length - 1 + 30) : S[state.tf].t.length - 1;
+      seg(T.up[0][0], T.up[0][1], end, T.up[0][1] + (end - T.up[0][0]) * T.sU, '#ef8a00', 2);
+      seg(T.lo[0][0], T.lo[0][1], end, T.lo[0][1] + (end - T.lo[0][0]) * T.sL, '#ef8a00', 2);
+    }
+    const P = xLow.peak;
+    if (P) seg(P.i, P.v, P.nowI, P.nowV, '#ef8a00', 2.5, [6, 3]);   // always orange: the red/green lines here are the divergence tool's
+  }
+  layerLow.fnT = (ctx, sz) => { UCTX = 'low'; try { lowPaintU(ctx, sz); } finally { UCTX = ''; } };
+  const lowPaintU = (ctx, sz) => {
     if (isCC()) return;
+    paintLowX(ctx, sz);
     if (isBH()) { paintLowB(ctx); return; }
     if (isRV()) { if (state.paneR === 'rsi') paintLowR(ctx); return; }
     if (!ready || state.pane !== 'rsi' || !state.rsiDiv) return;
@@ -3029,8 +3062,7 @@ var RX = (function () {
   }
   const barsShown = () => (narrowB() ? 90 : { '1h': 220, '4h': 220, '1D': 260, '1W': 180, '1M': 120 }[state.tf]);   // about 3 px a bar on a phone
   function rightOff() {   // bars left empty right of the last one; with BitcoinHyper's names on, wide enough for the name boxes
-    if (isRV() || isCC()) return 8;
-    if (!isBH()) return state.ind[state.tf].ichi ? 28 : 4;
+    if (!isBH() || !state.indB[state.tf].bhAX) return Math.max(isRV() || isCC() ? 8 : 4, state.ind[state.tf].ichi ? 28 : 4, isBH() ? 6 : 0);
     if (!state.indB[state.tf].bhAX) return 6;
     const nar = narrowB(), pw = Math.max(160, $('mainchart').clientWidth - (nar ? 56 : 78)), lw = nar ? 62 : 150, W = barsShown();
     return Math.min(Math.round(W * 0.5), Math.ceil(lw * W / Math.max(60, pw - lw)) + 2);
@@ -3202,8 +3234,8 @@ var RX = (function () {
     xPL = [];
     for (const k of Object.keys(xS)) xS[k].setData([]);
     if (!ready) return;
-    const tf = state.tf, B = S[tf], n = B.t.length, an = state.analyst, lg = !!state.logS[an];
-    if (n < 30 || (an !== 'mw' && an !== 'bh')) return;
+    const tf = state.tf, B = S[tf], n = B.t.length, an = state.analyst, lg = !!state.logS.mw;
+    if (n < 30) return;
     const dayStr = (t) => new Date(t * 1000).toISOString().slice(0, 10);
     const pl = (p, color, title, style, w) => { if (isFinite(p)) xPL.push(candles.createPriceLine({ price: p, color, lineWidth: w || 1, lineStyle: style == null ? 0 : style, axisLabelVisible: true, title })); };
     const triLines = (T) => {
@@ -3211,7 +3243,7 @@ var RX = (function () {
       xS.tU.setData(seg(T.a1, T.sA, T.a1[0])); xS.tL.setData(seg(T.b1, T.sB, T.b1[0]));
       xS.tU.applyOptions({ color: XCOL.tri }); xS.tL.applyOptions({ color: XCOL.tri });
     };
-    if (an === 'mw') {
+    {
       if (xOn.rxGauss) {
         const g = RX.mw.gaussian(B.h, B.l, B.c), up = css('--up'), dn = css('--down'), d = lineData(B.t, g.mid);
         for (let i = 1; i < d.length; i++) if (d[i].value != null) d[i].color = g.rising[i] < 0 ? dn : up;
@@ -3221,7 +3253,7 @@ var RX = (function () {
       if (xOn.rxLH) { const mb = RX.mw.macroBottoms(S['1W']).slice(-1)[0]; if (mb) pl(mb.level, XCOL.lh, `底の確認線(${dayStr(mb.tLH)} の週終値${mb.provisional ? '・仮' : ''})`, 0, 2); }
       if (xOn.rxMM && TFSEC[tf] <= 86400) { const mm = RX.mw.measuredMove(B.h, B.l); if (mm) { triLines(mm.T); pl(mm.down, XCOL.tri, `MM 下(高さ ${Math.round(mm.height)})`, 2); pl(mm.up, XCOL.tri, 'MM 上', 2); } }
       if (xOn.rxBox) for (const b of RX.mw.grayBoxes(TFSEC[tf] >= 86400 ? B : S['1D'])) { pl(b.lo, XCOL.box, '', 1); pl(b.hi, XCOL.box, `箱(${b.n})`, 1); }
-    } else {
+    } {
       if (xOn.rxOpen) { const M = RX.monthsOf(S['1D']); for (const [X, nm, col] of [[S['1D'], 'Daily', XCOL.daily], [S['1W'], 'Weekly', XCOL.weekly], [M, 'Monthly', XCOL.monthly]]) { const o = RX.bh.prevOpen(X); if (o) pl(o.p, col, nm, 0, 2); } }
       if (xOn.rxFib) {
         const sw = RX.bh.impulse(B.h, B.l);
@@ -3248,7 +3280,7 @@ var RX = (function () {
     setIndSeriesC();
     setIndSeriesX();
     const tf = state.tf, B = S[tf], R = fresh(tf), n = B.t.length, T = B.t.slice();
-    const on = isBH() || isRV() || isCC() ? Object.fromEntries(IKEYS.map((k) => [k, false])) : state.ind[tf];   // MegaWhale's lines are off while BitcoinHyper is shown
+    const on = state.ind[tf];   // MegaWhale's lines are off while BitcoinHyper is shown
     for (let k = 1; k <= R.ichi.off; k++) T.push(B.t[n - 1] + k * TFSEC[tf]);
     for (const k of ['ten', 'kij', 'chi', 'sa', 'sb']) { ichiS[k].setData(on.ichi ? lineData(T, R.ichi[k]) : []); ichiS[k].applyOptions({ color: COL[k] }); }
     bmS.a.setData(on.bmsb ? lineData(T, R.bmsb.a) : []); bmS.b.setData(on.bmsb ? lineData(T, R.bmsb.b) : []);
@@ -3258,7 +3290,7 @@ var RX = (function () {
       ribS.forEach((sr, k) => { const d = new Array(n); for (let i = 0; i < n; i++) d[i] = { time: B.t[i], value: E[k][i], color: RGBA(E[1][i] > E[7][i] ? '#26a69a' : '#ef5350', 0.35 + 0.08 * (7 - k)) }; sr.setData(d); });
     } else ribS.forEach((sr) => sr.setData([]));
     const dupBand = on.bmsb && tf === '1W';   // the weekly 20 SMA / 21 EMA already are the support band
-    const maOn = state.ma && !dupBand && !isBH() && !isRV() && !isCC();
+    const maOn = state.ma && !dupBand;
     maA.setData(maOn ? lineData(B.t, R.sst.ma1) : []); maB.setData(maOn ? lineData(B.t, R.sst.ma2) : []);
     maA.applyOptions({ color: css('--ma1') }); maB.applyOptions({ color: css('--ma2') });
     const ro = rightOff();   // applying the option scrolls the chart to the latest bar, so only when it changes
@@ -3266,7 +3298,8 @@ var RX = (function () {
     layer.redraw();
   }
   let lowKey = '';
-  function setLower() {
+  function setLower() { UCTX = 'low'; try { setLowerU(); } finally { UCTX = ''; } }
+  function setLowerU() {
     const vr = ready && isRV() ? main.timeScale().getVisibleLogicalRange() : null;
     setLowerInner();
     if (vr) { const seq0 = viewSeq, back = () => { if (viewSeq !== seq0) return; const now = main.timeScale().getVisibleLogicalRange(); if (now && (Math.abs(now.from - vr.from) > 0.01 || Math.abs(now.to - vr.to) > 0.01)) main.timeScale().setVisibleLogicalRange(vr); }; back(); requestAnimationFrame(back); }
@@ -3278,11 +3311,12 @@ var RX = (function () {
     if (state.analyst + tf !== lowKey) { for (const s of [wt1S, wt2S, mfiS, histS]) s.setData([]); lowKey = state.analyst + tf; }
     levels.forEach((l) => wt1S.removePriceLine(l));
     levels = [];
-    { const w = narrowB() ? 56 : isRV() ? 104 : 78; if (w !== scaleW) { scaleW = w; for (const c of [main, low]) c.applyOptions({ rightPriceScale: { minimumWidth: w } }); } }
+    { const w = narrowB() ? 56 : (famOn('rv') || state.analyst === 'rv') ? 104 : 78; if (w !== scaleW) { scaleW = w; for (const c of [main, low]) c.applyOptions({ rightPriceScale: { minimumWidth: w } }); } }
     const upC = css('--up'), dnC = css('--down'), mu = css('--muted');
     for (const pl of rvLowPL) { try { rvLow.a.removePriceLine(pl); } catch (e) { /* not on a */ } try { rvLow.h.removePriceLine(pl); } catch (e) { /* not on h */ } }
     rvLowPL = [];
     rvLow.a.setData([]); rvLow.h.setData([]);
+    xLow = { ev: [], tri: null, peak: null, esc: null };
     if (isCC()) {
       mfiS.setData([]); histS.setData([]); wt2S.setData([]);
       const Z = ccLong();
@@ -3381,7 +3415,14 @@ var RX = (function () {
     if (isBH()) {
       const Z = R.bh, pane = state.paneB, dv = state.divB ? '。線はダイバージェンス(実線 = 通常、点線 = 隠れ)' : '';
       mfiS.setData([]); histS.setData([]); wt2S.setData([]);
-      if (pane === 'cvd' && Z.cvd) {
+      if (pane === 'escgo') {
+        const E = RX.bh.escgo(B.h, B.l);
+        xLow.esc = E.v2;
+        wt1S.applyOptions({ color: '#26a69a' }); wt2S.applyOptions({ color: '#ef5350' });
+        wt1S.setData(lineData(T, E.v2)); wt2S.setData(lineData(T, E.trig));
+        levels = [0.8, 0, -0.8].map((v) => wt1S.createPriceLine({ price: v, color: mu, lineWidth: 1, lineStyle: v === 0 ? 3 : 2, axisLabelVisible: v !== 0, title: '' }));
+        $('panelabel').textContent = 'ESCGO(LazyBear の Ehlers Stochastic CG、長さ 8 は推定)。緑 = 本線、赤 = 遅れ線、±0.8 が目安線。BitcoinHyper が 4h・1D で使う';
+      } else if (pane === 'cvd' && Z.cvd) {
         wt1S.applyOptions({ color: BCOL.cvd }); wt1S.setData(lineData(T, Z.cvd));
         $('panelabel').textContent = 'CVD(テイカーの買い − 売りの累積、読み込んだ最初の足から)' + dv;
       } else if (pane === 'cvd') {
@@ -3398,6 +3439,12 @@ var RX = (function () {
         wt1S.applyOptions({ color: pane === 'mfi' ? '#00897b' : css('--accent') }); wt1S.setData(lineData(T, arr));
         levels = (pane === 'mfi' ? [80, 50, 20] : [70, 50, 30]).map((v) => wt1S.createPriceLine({ price: v, color: mu, lineWidth: 1, lineStyle: v === 50 ? 3 : 2, axisLabelVisible: true, title: '' }));
         $('panelabel').textContent = (pane === 'mfi' ? 'MFI(14、マネーフロー)' : 'RSI(14)') + dv;
+        const P = xOn.rxPeak ? RX.bh.peakLine(Array.from(arr), B.h) : null;
+        if (P) {
+          xLow.peak = P;
+          levels.push(wt1S.createPriceLine({ price: P.v, color: '#ef8a00', lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: '前の山' }));
+          $('panelabel').textContent += '。オレンジ = 前の山 ' + P.v.toFixed(2) + ' と今の山 ' + P.nowV.toFixed(2) + (P.bear ? '(価格は高値更新、指標は前の山より下)' : '');
+        }
       }
       return;
     }
@@ -3428,6 +3475,19 @@ var RX = (function () {
       histS.setData(d);
       levels = [70, 55, 45, 30].map((v) => wt1S.createPriceLine({ price: v, color: mu, lineWidth: 1, lineStyle: v === 55 || v === 45 ? 2 : 3, axisLabelVisible: true, title: '' }));
       $('panelabel').textContent = 'RSI(14)(55 と 45 が強さの境)と、下の棒 = SST 合成(−3〜+3)' + (state.rsiDiv ? '、線 = RSI ダイバージェンス' : '');
+      const lvTf = tf === '1D' || tf === '1W' ? tf : null, add = [];
+      if (xOn.rxRsiLv && lvTf) {
+        for (const L of RX.mw.RSI_LEVELS[lvTf]) levels.push(wt1S.createPriceLine({ price: L.v, color: '#e53935', lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: String(L.v) }));
+        if (lvTf === '1D') { xLow.ev = RX.mw.rsiCrossEvents(B, 34.34).events.map((e) => e.i); add.push('赤の縦線 = RSI が 34.34 を割った足(' + xLow.ev.length + ' 回)'); }
+        add.push('赤の横線 = 彼が手で引いた RSI の段(' + RX.mw.RSI_LEVELS[lvTf].map((L) => L.v).join('・') + '、指数や Bitget で測った値)');
+      }
+      if (xOn.rxRsiTri && lvTf) {
+        xLow.tri = RX.mw.rsiTriangle(Array.from(s.rsi), lvTf === '1W' ? 3 : 5, lvTf === '1W' ? 60 : 260);
+        if (xLow.tri) { if (isFinite(xLow.tri.apexV)) levels.push(wt1S.createPriceLine({ price: xLow.tri.apexV, color: '#ef8a00', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: '頂点' })); add.push('オレンジ = RSI の三角(大きい天井と後の低い天井、天井の後の安値と後の高い安値)'); }
+        else add.push('RSI の三角: 形になる山・谷がありません');
+      }
+      if ((xOn.rxRsiLv || xOn.rxRsiTri) && !lvTf) add.push('RSI の段と三角は 1D・1W だけ');
+      if (add.length) $('panelabel').textContent += '。' + add.join('。');
     }
   }
   function setMarkersB() {
@@ -3450,9 +3510,19 @@ var RX = (function () {
     layerLow.redraw();
   }
   function setMarkers() {
-    if (isCC()) { setMarkersC(); return; }
-    if (isRV()) { setMarkersR(); return; }
-    if (isBH()) { setMarkersB(); return; }
+    const acc = [], rC = candles.setMarkers, r1 = wt1S.setMarkers, r2 = wt2S.setMarkers; let w1 = [], w2 = [], cur = '';
+    candles.setMarkers = (m) => { for (const x of m || []) acc.push(x); };
+    wt1S.setMarkers = (m) => { if (cur === state.analyst) w1 = m || []; };
+    wt2S.setMarkers = (m) => { if (cur === state.analyst) w2 = m || []; };
+    try {
+      cur = 'cc'; if (isCC() || state.analyst === 'cc') setMarkersC();
+      cur = 'rv'; if (isRV() || state.analyst === 'rv') setMarkersR();
+      cur = 'bh'; if ((isBH() || state.analyst === 'bh') && fresh(state.tf).bh) setMarkersB();
+      cur = 'mw'; setMarkersMW();
+    } finally { candles.setMarkers = rC; wt1S.setMarkers = r1; wt2S.setMarkers = r2; }
+    acc.sort((a, b) => a.time - b.time); candles.setMarkers(acc); wt1S.setMarkers(w1); wt2S.setMarkers(w2);
+  }
+  function setMarkersMW() {
     const tf = state.tf, B = S[tf], R = fresh(tf), T = B.t, t0 = T[0], t1 = T[T.length - 1], on = state.ind[tf], mk = [];
     const upC = css('--up'), dnC = css('--down');
     if (state.piv) for (const [i, k, lab] of R.pivLab) { const u = lab === 'HH' || lab === 'HL'; mk.push({ time: T[i], o: 0, position: k === 'H' ? 'aboveBar' : 'belowBar', color: u ? upC : dnC, shape: 'circle', size: 0.3, text: lab }); }
@@ -3487,7 +3557,7 @@ var RX = (function () {
     wt1S.setMarkers(m1); wt2S.setMarkers(m2);
     layerLow.redraw();
   }
-  function applyLog() { const lg = !!state.logS[state.analyst]; $('optLog').checked = lg; main.priceScale('right').applyOptions({ mode: lg ? 1 : 0 }); }
+  function applyLog() { const lg = !!state.logS.mw; $('optLog').checked = lg; main.priceScale('right').applyOptions({ mode: lg ? 1 : 0 }); }
   function refreshSeries() { applyLog(); if (!ready) return; if ((isRV() && !!state.indR.rvHcol) !== rvHcolOn) setCandles(); fresh(state.tf); setIndSeries(); setLower(); setMarkers(); updateReadout(null); }
   function applyTheme() {
     for (const c of [main, low]) c.applyOptions(chartOptions());
@@ -3563,8 +3633,8 @@ var RX = (function () {
     if (i == null) return;
     updateReadout(i);
     const R = calc[state.tf], Z = R.bh;
-    const v = isCC() ? null : isRV() && R.rv ? (state.paneR === 'rsi' ? R.rv.rsi[i] : null) : isBH() && Z ? (state.paneB === 'cvd' ? (Z.cvd ? Z.cvd[i] : 0) : state.paneB === 'macd' ? Z.macd.line[i] : state.paneB === 'mfi' ? Z.mfi[i] : Z.rsi[i])
-      : state.pane === 'wt' ? R.wtf.wt1[i] : state.pane === 'cb' ? R.cb.wt1[i] : R.sst.rsi[i];
+    UCTX = 'low'; const v = isCC() ? null : isRV() && R.rv ? (state.paneR === 'rsi' ? R.rv.rsi[i] : null) : isBH() && Z ? (state.paneB === 'cvd' ? (Z.cvd ? Z.cvd[i] : 0) : state.paneB === 'macd' ? Z.macd.line[i] : state.paneB === 'mfi' ? Z.mfi[i] : state.paneB === 'escgo' ? (xLow.esc ? xLow.esc[i] : null) : Z.rsi[i])
+      : state.pane === 'wt' ? R.wtf.wt1[i] : state.pane === 'cb' ? R.cb.wt1[i] : R.sst.rsi[i]; UCTX = '';
     try { low.setCrosshairPosition(ok(v) ? v : 0, p.time, wt1S); } catch (e) { /* optional */ }
   });
   function fmtLeft(sec) {
@@ -3940,6 +4010,8 @@ var RX = (function () {
     for (const id of ['indrowRV', 'notesRV', 'panesegR']) $(id).hidden = !isRV();
     for (const id of ['indrowCC', 'notesCC']) $(id).hidden = !isCC();
     document.querySelectorAll('#panesegR button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.pane === state.paneR)));
+    for (const id of ['indrowMW', 'optsMW', 'indrowBH', 'indrowRV', 'indrowCC', 'indrowRX']) $(id).hidden = false;
+    for (const el of document.querySelectorAll('#indrowRX [data-an]')) el.hidden = false;
     $('btnPreset').textContent = isRV() || isCC() ? 'すべて出す' : '既定に戻す';
   }
   function syncChecks() {
@@ -3972,7 +4044,7 @@ var RX = (function () {
   $('btnPreset').addEventListener('click', () => { if (isCC()) for (const k of CKEYS) state.indC[k] = true; else if (isRV()) for (const k of RKEYS) state.indR[k] = true; else if (isBH()) state.indB[state.tf] = bpresetOf(state.tf); else state.ind[state.tf] = presetOf(state.tf); syncChecks(); refreshSeries(); save(); });
   $('btnIndOff').addEventListener('click', () => { if (isCC()) for (const k of CKEYS) state.indC[k] = false; else if (isRV()) for (const k of RKEYS) state.indR[k] = false; else if (isBH()) for (const k of BKEYS) state.indB[state.tf][k] = false; else for (const k of IKEYS) state.ind[state.tf][k] = false; syncChecks(); refreshSeries(); save(); });
   $('panesegB').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; state.paneB = b.dataset.pane; syncChecks(); if (ready) { setLower(); setMarkers(); layer.redraw(); } save(); });
-  $('optLog').addEventListener('change', (ev) => { state.logS[state.analyst] = ev.target.checked; applyLog(); save(); });
+  $('optLog').addEventListener('change', (ev) => { state.logS.mw = ev.target.checked; applyLog(); save(); });
   $('cmpR').addEventListener('change', (ev) => { state.cmpR = ev.target.value; refreshSeries(); save(); });
   $('panesegR').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b || !RPANES.includes(b.dataset.pane)) return; state.paneR = b.dataset.pane; syncChecks(); if (ready) { setLower(); setMarkers(); layerLow.redraw(); } save(); });
   $('optDivB').addEventListener('change', (ev) => { state.divB = ev.target.checked; if (ready) { setLower(); setMarkers(); layer.redraw(); } save(); });
@@ -4009,63 +4081,80 @@ var RX = (function () {
 
 </script>
 <script>
-/* Public skin: moves the existing controls into a TradingView-like toolbar and an indicator dialog.
-   It only moves nodes and clicks existing controls, so the app's own listeners keep working. */
+/* Public skin: a TradingView-like layout over the existing controls. It moves nodes and clicks existing controls,
+   so the app's own listeners keep working. With tv_patch.py every family's indicators draw at once;
+   state.analyst only picks which family's lower pane is shown. */
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var wrap = document.querySelector('.wrap');
-  if (!wrap || !$('tfseg')) return;
+  if (!wrap || !$('tfseg') || !window.__mw) return;
+  var mw = window.__mw;
 
-  var TPL = [['mw', 'モメンタム・構造'], ['bh', '合流ゾーン'], ['rv', '長期サイクル'], ['cc', '週足トレンド']];
-
+  /* toolbar */
   var bar = document.createElement('div');
-  bar.id = 'tvbar';
-  bar.setAttribute('role', 'toolbar');
+  bar.id = 'tvbar'; bar.setAttribute('role', 'toolbar');
   wrap.insertBefore(bar, wrap.firstChild);
   function sep() { var s = document.createElement('span'); s.className = 'sep'; bar.appendChild(s); }
-  function btn(txt, title, fn) {
-    var b = document.createElement('button'); b.type = 'button'; b.textContent = txt; if (title) b.title = title;
-    b.addEventListener('click', fn); bar.appendChild(b); return b;
-  }
-
+  function btn(txt, title, fn) { var b = document.createElement('button'); b.type = 'button'; b.textContent = txt; if (title) b.title = title; b.addEventListener('click', fn); bar.appendChild(b); return b; }
   bar.appendChild($('symSel'));
   sep();
   bar.appendChild($('tfseg'));
   sep();
   btn('ƒx インジケーター', 'インジケーターを選ぶ', openInd);
-  var tpl = document.createElement('select');
-  tpl.id = 'tvtpl'; tpl.title = 'インジケーターのテンプレート'; tpl.setAttribute('aria-label', 'テンプレート');
-  TPL.forEach(function (p) { var o = document.createElement('option'); o.value = p[0]; o.textContent = p[1]; tpl.appendChild(o); });
-  tpl.addEventListener('change', function () { if (window.__mw) window.__mw.setAnalyst(tpl.value); syncTpl(); });
-  bar.appendChild(tpl);
   sep();
-  var logB = btn('log', '対数目盛り', function () { var c = $('optLog'); c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); syncLog(); });
+  var logB = btn('log', '対数目盛り', function () { var c = $('optLog'); c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); sync(); });
+  btn('A', '価格の目盛りを自動に戻す', function () { mw.main.priceScale('right').applyOptions({ autoScale: true }); mw.low.priceScale('right').applyOptions({ autoScale: true }); });
   btn('⇥', '最新の足へ', function () { $('btnLatest').click(); });
   var older = btn('過去', '過去の足を読み足す', function () { $('btnOlder').click(); });
   var grow = document.createElement('span'); grow.className = 'grow'; bar.appendChild(grow);
   var px = document.querySelector('.px'); if (px) bar.appendChild(px);
   if ($('status')) bar.appendChild($('status'));
 
-  function syncLog() { logB.classList.toggle('on', !!$('optLog').checked); }
-  function syncTpl() { if (window.__mw && window.__mw.state) tpl.value = window.__mw.state.analyst; }
-  function syncNames() {
-    var t = $('boardTitle'); if (t && t.textContent !== 'MTF') t.textContent = 'MTF';
-    var r = $('btnPreset'); if (r && r.textContent !== '既定に戻す') r.textContent = '既定に戻す';
+  /* lower pane: one row of tabs from every family (duplicates by name dropped), plus the 200-week distance pane */
+  var boxes = document.querySelectorAll('.chartbox'), mainBox = boxes[0], lowBox = boxes[1];
+  var ctr = document.querySelector('.controls');
+  if (lowBox && ctr) lowBox.insertBefore(ctr, lowBox.firstChild);
+  var FAM = { paneseg: 'mw', panesegR: 'rv', panesegB: 'bh' }, seen = {};
+  ['paneseg', 'panesegR', 'panesegB'].forEach(function (id) {
+    var seg = $(id); if (!seg) return;
+    seg.querySelectorAll('button').forEach(function (b) {
+      var name = b.textContent.trim();
+      if (seen[name]) b.classList.add('tvdup'); else seen[name] = 1;
+      b.addEventListener('click', function () { if (mw.state.analyst !== FAM[id]) mw.setAnalyst(FAM[id]); }, true);   // runs before the app's own handler
+    });
+  });
+  var ccSeg = document.createElement('div'); ccSeg.className = 'seg'; ccSeg.id = 'tvccseg';
+  ccSeg.innerHTML = '<button type="button">200 週線からの距離</button>';
+  ccSeg.firstChild.addEventListener('click', function () { mw.setAnalyst('cc'); sync(); });
+  if (ctr) ctr.appendChild(ccSeg);
+
+  /* draggable divider between the price pane and the lower pane */
+  var split = document.createElement('div'); split.id = 'tvsplit'; split.setAttribute('role', 'separator'); split.title = 'ドラッグで下段の高さを変える';
+  if (lowBox) lowBox.parentNode.insertBefore(split, lowBox);
+  var lowH = +localStorage.getItem('tvLowH') || (window.innerWidth <= 760 ? 130 : 170);
+  function setLowH(h) {
+    var panel = mainBox.parentNode.getBoundingClientRect().height || window.innerHeight;
+    lowH = Math.max(60, Math.min(h, panel - 140));
+    document.documentElement.style.setProperty('--lowH', lowH + 'px');
   }
-  function syncOlder() { older.disabled = $('btnOlder').disabled; older.style.opacity = older.disabled ? .4 : 1; }
+  setLowH(lowH);
+  var drag = null;
+  split.addEventListener('pointerdown', function (e) { drag = { y: e.clientY, h: lowH }; split.setPointerCapture(e.pointerId); e.preventDefault(); });
+  split.addEventListener('pointermove', function (e) { if (drag) setLowH(drag.h - (e.clientY - drag.y)); });
+  function endDrag() { if (drag) { drag = null; localStorage.setItem('tvLowH', String(Math.round(lowH))); } }
+  split.addEventListener('pointerup', endDrag); split.addEventListener('pointercancel', endDrag);
+  window.addEventListener('resize', function () { setLowH(lowH); });
 
-  /* lower-pane tabs sit on the lower pane, like a study's legend */
-  var lowBox = document.querySelectorAll('.chartbox')[1];
-  if (lowBox && document.querySelector('.controls')) lowBox.insertBefore(document.querySelector('.controls'), lowBox.firstChild);
-
-  /* indicator dialog */
+  /* indicator dialog: every family's list, search, clear all */
   var box = $('indbox');
   var back = document.createElement('div'); back.id = 'tvback'; document.body.appendChild(back);
   var head = document.createElement('div'); head.id = 'tvindhead';
-  head.innerHTML = '<b>インジケーター</b><input id="tvindq" type="search" placeholder="検索" aria-label="インジケーターを検索"><button type="button" id="tvindx" aria-label="閉じる">×</button>';
+  head.innerHTML = '<b>インジケーター</b><input id="tvindq" type="search" placeholder="検索" aria-label="インジケーターを検索"><button type="button" id="tvclear">すべて消す</button><button type="button" id="tvindx" aria-label="閉じる">×</button>';
   box.insertBefore(head, box.firstChild);
-  box.open = true;
-  box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'インジケーター');
+  var note = document.createElement('p'); note.id = 'tvindnote';
+  note.textContent = 'データ: Binance 公開 API(つながらないときは保存したコピー)。売買の助言ではありません。';
+  box.appendChild(note);
+  box.open = true; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'インジケーター');
   function openInd() { box.open = true; document.body.classList.add('tv-ind'); var q = $('tvindq'); q.value = ''; filter(); if (window.innerWidth > 760) q.focus(); }
   function closeInd() { document.body.classList.remove('tv-ind'); }
   back.addEventListener('click', closeInd);
@@ -4076,17 +4165,33 @@ var RX = (function () {
     box.querySelectorAll('label.chk').forEach(function (l) { l.style.display = !q || l.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
   }
   $('tvindq').addEventListener('input', filter);
+  $('tvclear').addEventListener('click', function () {
+    box.querySelectorAll('input[type=checkbox]:checked').forEach(function (c) { c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); });
+  });
 
-  var bt = $('boardTitle'); if (bt) bt.textContent = 'MTF';
-  var foot = document.createElement('div'); foot.id = 'tvfoot';
-  foot.textContent = 'データ: Binance 公開 API(つながらないときは保存したコピー)。売買の助言ではありません。';
-  wrap.appendChild(foot);
+  /* tools drawn on a particular lower pane: turning one on opens that pane, so it is never "on but invisible" */
+  var NEEDS = { optRsiDiv: ['paneseg', 'rsi'], ind_rxRsiLv: ['paneseg', 'rsi'], ind_rxRsiTri: ['paneseg', 'rsi'], ind_rvDiv: ['panesegR', 'rsi'], ind_rxPeak: ['panesegB', 'mfi'], optDivB: ['panesegB', 'mfi'] };
+  Object.keys(NEEDS).forEach(function (id) {
+    var c = $(id); if (!c) return;
+    c.addEventListener('change', function () {
+      if (!c.checked) return;
+      var seg = NEEDS[id][0], fam = FAM[seg];
+      if (id === 'optDivB' && mw.state.analyst === 'bh') return;   // any BitcoinHyper pane shows it
+      if (id === 'ind_rxPeak' && mw.state.analyst === 'bh' && (mw.state.paneB === 'mfi' || mw.state.paneB === 'rsi')) return;
+      if (mw.state.analyst === fam && $(seg).querySelector('button[aria-pressed="true"]') === $(seg).querySelector('button[data-pane="' + NEEDS[id][1] + '"]')) return;
+      setTimeout(function () { var b = $(seg).querySelector('button[data-pane="' + NEEDS[id][1] + '"]'); if (b) b.click(); }, 0);
+    });
+  });
 
-  syncLog(); syncTpl(); syncOlder(); syncNames();
-  if ($('boardTitle')) new MutationObserver(syncNames).observe($('boardTitle'), { childList: true, characterData: true, subtree: true });
-  document.addEventListener('change', function () { setTimeout(syncNames, 0); }, true);
-  document.addEventListener('click', function () { setTimeout(function () { syncLog(); syncTpl(); syncOlder(); syncNames(); }, 0); }, true);
-  setInterval(syncOlder, 3000);
+  function sync() {
+    logB.classList.toggle('on', !!$('optLog').checked);
+    older.disabled = $('btnOlder').disabled; older.style.opacity = older.disabled ? 0.4 : 1;
+    document.body.dataset.lf = mw.state.analyst;
+  }
+  sync();
+  document.addEventListener('click', function () { setTimeout(sync, 0); }, true);
+  document.addEventListener('change', function () { setTimeout(sync, 0); }, true);
+  setInterval(sync, 3000);
 })();
 
 </script>
