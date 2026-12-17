@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BTC 分析チャート（非公式）</title>
+<title>BTC チャート</title>
 <meta name="claude:search" content="MegaWhale、BitcoinHyper、Crypto Rover のチャート分析を再現した暗号資産のローソク足チャート。BitcoinHyper はフィボナッチの黄金帯、アンカード VWAP、出来高の POC、日足・週足の水平線、チャネル、ダイバージェンス、CVD、SFP の合流ゾーン。MegaWhale は一目均衡表、SMC の BOS・CHoCH、出来高プロファイル、Cipher A・B、RSI ダイバージェンス、SST レジームを重ね、1h・4h・1D・1W の状態を一覧できる。指標は公開の定義からの再実装。">
 <style>
 /* Layout: header with live status, control strip, indicator toggles, price pane + lower pane, then the four-timeframe state board. Tokens first, charts read them. */
@@ -117,12 +117,111 @@ a { color: var(--accent); }
 }
   .rxhead { flex-basis: 100%; font-size: 12px; }
 </style>
+<style>
+/* Public skin: a TradingView-like dark layout. Toolbar on top, chart fills the screen,
+   indicators open in a dialog, the multi-timeframe board stays under the chart. */
+html:root {
+  --bg: #131722; --surface: #131722; --ink: #d1d4dc; --muted: #868b98; --line: #2a2e39; --accent: #2962ff;
+  --up: #089981; --down: #f23645; --upT: #22ab94; --downT: #f7525f; --flag-g: #22ab94; --flag-r: #f7525f;
+  --wt1: #2962ff; --wt2: #ff9800; --ma1: #f2b84b; --ma2: #b38cff; --warn: #f5b041;
+  --font: -apple-system, BlinkMacSystemFont, "Trebuchet MS", "Hiragino Sans", "Yu Gothic UI", "Meiryo", Roboto, sans-serif;
+  color-scheme: dark;
+}
+body { background: #0c0e15; font-size: 13px; }
+.wrap { max-width: none; padding: 0 0 24px; }
+
+/* hidden: page heading, description, warning box, analyst names, long notes */
+#anaTitle, #anaSub, #anaDisc, .anarow, #boardnote, #indsumTxt, #indbox > summary,
+#notesMW, #notesCC, #notesRV, #notesBH, .top > div:first-child > h1 > #anaTitle { display: none !important; }
+.top { display: none; }
+
+/* toolbar */
+#tvbar { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 6px;
+  background: #131722; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+#tvbar::-webkit-scrollbar { display: none; }
+#tvbar .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; flex: none; }
+#tvbar .grow { flex: 1 1 auto; }
+#tvbar select, #tvbar button, #tvbar .tvbtn { font: inherit; font-size: 13px; color: var(--ink); background: transparent; border: 0; border-radius: 4px;
+  padding: 0 9px; height: 32px; min-height: 32px; cursor: pointer; flex: none; }
+#tvbar select { font-weight: 600; padding-right: 4px; }
+#tvbar button:hover, #tvbar select:hover { background: #2a2e39; }
+#tvbar .seg { border: 0; background: transparent; border-radius: 0; flex: none; }
+#tvbar .seg button { border: 0; padding: 0 8px; min-height: 32px; height: 32px; color: var(--ink); font-weight: 400; }
+#tvbar .seg button[aria-pressed="true"] { color: #2962ff; background: transparent; font-weight: 600; }
+#tvbar .on { color: #2962ff; }
+#tvbar #status { border: 0; background: transparent; padding: 0 4px; font-size: 12px; }
+#tvbar .px { flex: none; gap: 0 8px; font-size: 12px; padding: 0 6px; flex-wrap: nowrap; }
+#tvbar .px b { font-size: 15px; }
+#tvbar #pxSym, #tvbar #pxNext { display: none; }
+.bar { display: none !important; }
+.banner { margin: 6px 8px; background: #1e222d; border-color: var(--line); }
+
+/* chart area */
+.panel { border: 0; border-radius: 0; background: var(--surface); }
+.wrap > .panel { border-bottom: 1px solid var(--line); }
+#mainchart { height: calc(100vh - 44px - 200px); height: calc(100dvh - 44px - 200px); min-height: 300px; }
+#wtchart { height: 170px; border-top: 1px solid var(--line); }
+.readout { top: 6px; left: 8px; font-size: 12px; }
+.pane-label { left: 8px; top: 28px; }
+.controls { position: absolute; z-index: 7; left: 4px; right: 70px; top: 2px; margin: 0; gap: 2px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.controls::-webkit-scrollbar { display: none; }
+.controls .seg { flex: none; }
+.controls .seg button { white-space: nowrap; }
+.controls .seg { border: 0; background: transparent; }
+.controls .seg button { min-height: 24px; height: 24px; padding: 0 7px; font-size: 11.5px; border: 0; color: var(--muted); background: transparent; }
+.controls .seg button[aria-pressed="true"] { color: var(--ink); background: #2a2e39; border-radius: 3px; }
+.controls > label.chk, .controls > .chipbtn { display: none !important; }
+.snapbadge { background: #1e222d; border-color: var(--line); }
+.overlaymsg { background: color-mix(in srgb, #131722 88%, transparent); }
+
+/* indicator dialog */
+#indbox { display: none; position: fixed; z-index: 60; left: 50%; top: 56px; transform: translateX(-50%); width: min(560px, calc(100vw - 16px));
+  max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow: auto; margin: 0; padding: 0 0 12px; border-radius: 6px;
+  background: #1e222d; border: 1px solid #363a45; box-shadow: 0 12px 40px rgba(0,0,0,.55); }
+body.tv-ind #indbox { display: block; }
+#tvback { display: none; position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.45); }
+body.tv-ind #tvback { display: block; }
+#tvindhead { position: sticky; top: 0; z-index: 1; background: #1e222d; padding: 12px 14px 8px; border-bottom: 1px solid #363a45; display: flex; gap: 8px; align-items: center; }
+#tvindhead b { font-size: 15px; font-weight: 600; flex: none; }
+#tvindq { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: #131722; border: 1px solid #363a45; border-radius: 4px; padding: 6px 10px; height: 34px; }
+#tvindx { flex: none; font-size: 20px; line-height: 1; color: var(--muted); background: transparent; border: 0; cursor: pointer; width: 34px; height: 34px; }
+#indbox .indrow, #indbox .optrow { display: block; padding: 0 6px; border: 0; }
+#indbox label.chk { display: flex; width: 100%; min-height: 38px; padding: 0 10px; border-radius: 4px; font-size: 13.5px; }
+#indbox label.chk:hover { background: #2a2e39; }
+#indbox .indhead { padding: 8px 14px 4px; }
+#indbox .indhead #indnote { display: none; }
+#indbox .chipbtn, .chipbtn { background: transparent; border-color: #363a45; color: var(--ink); }
+#indbox .rxhead { display: none; }
+#indbox .tvgrp { padding: 12px 16px 2px; font-size: 11px; color: var(--muted); letter-spacing: .04em; }
+#indbox input[type=checkbox] { accent-color: #2962ff; width: 16px; height: 16px; }
+
+/* multi-timeframe board */
+.sec { margin: 0; padding: 8px 8px 0; }
+#boardTitle { font-size: 12px; color: var(--muted); font-weight: 500; margin: 0 0 4px; }
+.tablewrap { border: 1px solid var(--line); border-radius: 4px; }
+table { font-size: 12.5px; }
+th, td { padding: 6px 10px; }
+#tvfoot { padding: 10px 10px 0; font-size: 11px; color: var(--muted); }
+#tvfoot details { margin: 0; display: inline; }
+
+@media (max-width: 760px) {
+  #mainchart { height: calc(100vh - 44px - 150px); height: calc(100dvh - 44px - 150px); min-height: 260px; }
+  #wtchart { height: 130px; }
+  #tvbar .seg button { padding: 0 6px; }
+  #tvbar .px b { font-size: 14px; }
+  #indbox { top: 8px; max-height: calc(100dvh - 16px); }
+  #indbox label.chk { min-height: 44px; }
+  .pane-label { display: none; }
+  #tvbar .px { display: none; }
+}
+
+</style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
     <div>
-      <h1><span id="anaTitle">MegaWhale の手法の再現（非公式）</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span></h1>
+      <h1><span id="anaTitle">MegaWhale チャート</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span></h1>
       <p class="sub" id="anaSub">MegaWhale が動画で使う指標の組み合わせ(公開されている定義からの再実装)を、実際の足の上に重ねて見る画面です。時間軸ごとに、彼が出している指標の組み合わせから始まります。</p>
       <p class="disc" id="anaDisc" role="note">未検証の表示です。検定では優位なし。売買の助言ではありません。</p>
       <div class="anarow"><div class="seg" role="group" aria-label="分析者" id="anaseg"><button type="button" data-an="mw">MegaWhale</button><button type="button" data-an="bh">BitcoinHyper</button><button type="button" data-an="rv">Crypto Rover</button><button type="button" data-an="cc">Crypto Currently</button></div></div>
@@ -155,7 +254,7 @@ a { color: var(--accent); }
     <label class="chk" title="SST の構造に使う高値・安値(1h・4h・1D は前後 5 本、1W は前後 3 本)"><input type="checkbox" id="optPiv"> 高値・安値(HH・HL・LH・LL)</label>
     </div>
     <div class="indhead"><span class="muted" id="indnote"></span>
-      <button type="button" class="chipbtn" id="btnPreset">彼の組み合わせに戻す</button>
+      <button type="button" class="chipbtn" id="btnPreset">既定に戻す</button>
       <button type="button" class="chipbtn" id="btnIndOff">すべて消す</button></div>
     <div class="indrow" id="indrowMW">
       <label class="chk" title="TradingView 標準の定義(9・26・52、雲は 25 本先)"><input type="checkbox" id="ind_ichi"> 一目均衡表</label>
@@ -3446,7 +3545,7 @@ var RX = (function () {
         `<span class="num">始 <b>${fmtP(B.o[k])}</b> 高 <b>${fmtP(B.h[k])}</b> 安 <b>${fmtP(B.l[k])}</b> 終 <b>${fmtP(B.c[k])}</b> RSI <b>${Z ? Z.rsi[k].toFixed(0) : '-'}</b></span>` + gp + cv;
       return;
     }
-    $('readout').innerHTML = `<span><b>${state.sym}</b> ${tf}</span><span class="num">${fmtUTC(B.t[k])} UTC / ${fmtUTC(B.t[k] + 36000)}(彼の表示 UTC+10)</span>` +
+    $('readout').innerHTML = `<span><b>${state.sym}</b> ${tf}</span><span class="num">${fmtUTC(B.t[k])} UTC</span>` +
       recLine(tf, B.t[k]) + `<span class="num">始 <b>${fmtP(B.o[k])}</b> 高 <b>${fmtP(B.h[k])}</b> 安 <b>${fmtP(B.l[k])}</b> 終 <b>${fmtP(B.c[k])}</b> RSI <b>${s.rsi[k].toFixed(0)}</b></span>` + sst;
   }
   const escH = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -3816,10 +3915,10 @@ var RX = (function () {
     $('symSel').innerHTML = list.map((s) => `<option value="${s}"${s === state.sym ? ' selected' : ''}>${s}</option>`).join('');
   }
   const AN_TXT = {
-    mw: { disc: '未検証の表示です。旗(再現)と彼の記録・見通しは検定で優位なし、ほかの指標は未検定。売買の助言ではありません。', h1: 'MegaWhale の手法の再現（非公式）', sub: 'MegaWhale が動画で使う指標の組み合わせ(公開されている定義からの再実装)を、実際の足の上に重ねて見る画面です。時間軸ごとに、彼が出している指標の組み合わせから始まります。' },
-    cc: { disc: '未検証の表示です。本人が 2026-11〜12 の動画 8 本で言った長期の判断との照合だけ(53 個中 52 個が一致)で、将来を当てる検定はしていません。売買の助言ではありません。', h1: 'Crypto Currently の手法の再現（非公式）', sub: 'Crypto Currently が週足で使う 3 つの道具(50 週線 ±3% のトレンド、200 週線からの距離の地域、週足レンジの上抜け・下抜けと失敗)を、決まった規則で毎回計算して重ねる画面です。下段は 200 週線からの距離です。' },
-    rv: { disc: '未検証の表示です。本人が動画で言った長期の水準との照合だけ(36 個中 32 個が ±3% 以内)で、将来を当てる検定はしていません。売買の助言ではありません。', h1: 'Crypto Rover の手法の再現（非公式）', sub: 'Crypto Rover の長期の見立て(週足の 6〜9 年平均、2022 安値からのフィボ、実現価格、底のサイン 8 個、半減期と弱気相場の時計)を、決まった規則で毎回計算して重ねる画面です。下段は一番深い谷と比べる RSI ダイバージェンスです。' },
-    bh: { disc: '未検証の表示です。合流ゾーンは検定で不合格(優位なし)、ほかの道具は未検定。売買の助言ではありません。', h1: 'BitcoinHyper の手法の再現（非公式）', sub: 'BitcoinHyper が動画で手で引く道具(フィボナッチの黄金帯、アンカード VWAP、出来高の POC、日足・週足の水平線、チャネル、ダイバージェンス、CVD、SFP)を、決まった規則で自動に引き、根拠が重なる価格帯(合流ゾーン)を出す画面です。' },
+    mw: { disc: '未検証の表示です。旗(再現)と彼の記録・見通しは検定で優位なし、ほかの指標は未検定。売買の助言ではありません。', h1: 'MegaWhale チャート', sub: 'MegaWhale が動画で使う指標の組み合わせ(公開されている定義からの再実装)を、実際の足の上に重ねて見る画面です。時間軸ごとに、彼が出している指標の組み合わせから始まります。' },
+    cc: { disc: '未検証の表示です。本人が 2026-11〜12 の動画 8 本で言った長期の判断との照合だけ(53 個中 52 個が一致)で、将来を当てる検定はしていません。売買の助言ではありません。', h1: 'Crypto Currently チャート', sub: 'Crypto Currently が週足で使う 3 つの道具(50 週線 ±3% のトレンド、200 週線からの距離の地域、週足レンジの上抜け・下抜けと失敗)を、決まった規則で毎回計算して重ねる画面です。下段は 200 週線からの距離です。' },
+    rv: { disc: '未検証の表示です。本人が動画で言った長期の水準との照合だけ(36 個中 32 個が ±3% 以内)で、将来を当てる検定はしていません。売買の助言ではありません。', h1: 'Crypto Rover チャート', sub: 'Crypto Rover の長期の見立て(週足の 6〜9 年平均、2022 安値からのフィボ、実現価格、底のサイン 8 個、半減期と弱気相場の時計)を、決まった規則で毎回計算して重ねる画面です。下段は一番深い谷と比べる RSI ダイバージェンスです。' },
+    bh: { disc: '未検証の表示です。合流ゾーンは検定で不合格(優位なし)、ほかの道具は未検定。売買の助言ではありません。', h1: 'BitcoinHyper チャート', sub: 'BitcoinHyper が動画で手で引く道具(フィボナッチの黄金帯、アンカード VWAP、出来高の POC、日足・週足の水平線、チャネル、ダイバージェンス、CVD、SFP)を、決まった規則で自動に引き、根拠が重なる価格帯(合流ゾーン)を出す画面です。' },
   };
   /* what was tested: BitcoinHyper's confluence zones (failed), MegaWhale's flag replica and his recorded calls (no edge); everything else is untested */
   const BADGE = { ind_bhCZ: ['検定: 不合格', 'ng'], optFlags: ['検定: 優位なし', 'ng'], optRec: ['検定: 優位なし', 'ng'] };
@@ -3841,7 +3940,7 @@ var RX = (function () {
     for (const id of ['indrowRV', 'notesRV', 'panesegR']) $(id).hidden = !isRV();
     for (const id of ['indrowCC', 'notesCC']) $(id).hidden = !isCC();
     document.querySelectorAll('#panesegR button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.pane === state.paneR)));
-    $('btnPreset').textContent = isRV() || isCC() ? 'すべて出す' : '彼の組み合わせに戻す';
+    $('btnPreset').textContent = isRV() || isCC() ? 'すべて出す' : '既定に戻す';
   }
   function syncChecks() {
     syncAnalyst();
@@ -3906,6 +4005,88 @@ var RX = (function () {
   setTf(state.tf, false);
   window.__mw = { state, setAnalyst, rvLong, get OC() { return OC; }, get S() { return S; }, get calc() { return calc; }, get G() { return G; }, get mode() { return mode; }, main, low, candles, X, Y, vrvpNow, dropWS: () => { if (ws) ws.close(); }, get wsOpens() { return wsOpens; } };
   load();
+})();
+
+</script>
+<script>
+/* Public skin: moves the existing controls into a TradingView-like toolbar and an indicator dialog.
+   It only moves nodes and clicks existing controls, so the app's own listeners keep working. */
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var wrap = document.querySelector('.wrap');
+  if (!wrap || !$('tfseg')) return;
+
+  var TPL = [['mw', 'モメンタム・構造'], ['bh', '合流ゾーン'], ['rv', '長期サイクル'], ['cc', '週足トレンド']];
+
+  var bar = document.createElement('div');
+  bar.id = 'tvbar';
+  bar.setAttribute('role', 'toolbar');
+  wrap.insertBefore(bar, wrap.firstChild);
+  function sep() { var s = document.createElement('span'); s.className = 'sep'; bar.appendChild(s); }
+  function btn(txt, title, fn) {
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = txt; if (title) b.title = title;
+    b.addEventListener('click', fn); bar.appendChild(b); return b;
+  }
+
+  bar.appendChild($('symSel'));
+  sep();
+  bar.appendChild($('tfseg'));
+  sep();
+  btn('ƒx インジケーター', 'インジケーターを選ぶ', openInd);
+  var tpl = document.createElement('select');
+  tpl.id = 'tvtpl'; tpl.title = 'インジケーターのテンプレート'; tpl.setAttribute('aria-label', 'テンプレート');
+  TPL.forEach(function (p) { var o = document.createElement('option'); o.value = p[0]; o.textContent = p[1]; tpl.appendChild(o); });
+  tpl.addEventListener('change', function () { if (window.__mw) window.__mw.setAnalyst(tpl.value); syncTpl(); });
+  bar.appendChild(tpl);
+  sep();
+  var logB = btn('log', '対数目盛り', function () { var c = $('optLog'); c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); syncLog(); });
+  btn('⇥', '最新の足へ', function () { $('btnLatest').click(); });
+  var older = btn('過去', '過去の足を読み足す', function () { $('btnOlder').click(); });
+  var grow = document.createElement('span'); grow.className = 'grow'; bar.appendChild(grow);
+  var px = document.querySelector('.px'); if (px) bar.appendChild(px);
+  if ($('status')) bar.appendChild($('status'));
+
+  function syncLog() { logB.classList.toggle('on', !!$('optLog').checked); }
+  function syncTpl() { if (window.__mw && window.__mw.state) tpl.value = window.__mw.state.analyst; }
+  function syncNames() {
+    var t = $('boardTitle'); if (t && t.textContent !== 'MTF') t.textContent = 'MTF';
+    var r = $('btnPreset'); if (r && r.textContent !== '既定に戻す') r.textContent = '既定に戻す';
+  }
+  function syncOlder() { older.disabled = $('btnOlder').disabled; older.style.opacity = older.disabled ? .4 : 1; }
+
+  /* lower-pane tabs sit on the lower pane, like a study's legend */
+  var lowBox = document.querySelectorAll('.chartbox')[1];
+  if (lowBox && document.querySelector('.controls')) lowBox.insertBefore(document.querySelector('.controls'), lowBox.firstChild);
+
+  /* indicator dialog */
+  var box = $('indbox');
+  var back = document.createElement('div'); back.id = 'tvback'; document.body.appendChild(back);
+  var head = document.createElement('div'); head.id = 'tvindhead';
+  head.innerHTML = '<b>インジケーター</b><input id="tvindq" type="search" placeholder="検索" aria-label="インジケーターを検索"><button type="button" id="tvindx" aria-label="閉じる">×</button>';
+  box.insertBefore(head, box.firstChild);
+  box.open = true;
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'インジケーター');
+  function openInd() { box.open = true; document.body.classList.add('tv-ind'); var q = $('tvindq'); q.value = ''; filter(); if (window.innerWidth > 760) q.focus(); }
+  function closeInd() { document.body.classList.remove('tv-ind'); }
+  back.addEventListener('click', closeInd);
+  $('tvindx').addEventListener('click', closeInd);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeInd(); });
+  function filter() {
+    var q = $('tvindq').value.trim().toLowerCase();
+    box.querySelectorAll('label.chk').forEach(function (l) { l.style.display = !q || l.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+  }
+  $('tvindq').addEventListener('input', filter);
+
+  var bt = $('boardTitle'); if (bt) bt.textContent = 'MTF';
+  var foot = document.createElement('div'); foot.id = 'tvfoot';
+  foot.textContent = 'データ: Binance 公開 API(つながらないときは保存したコピー)。売買の助言ではありません。';
+  wrap.appendChild(foot);
+
+  syncLog(); syncTpl(); syncOlder(); syncNames();
+  if ($('boardTitle')) new MutationObserver(syncNames).observe($('boardTitle'), { childList: true, characterData: true, subtree: true });
+  document.addEventListener('change', function () { setTimeout(syncNames, 0); }, true);
+  document.addEventListener('click', function () { setTimeout(function () { syncLog(); syncTpl(); syncOlder(); syncNames(); }, 0); }, true);
+  setInterval(syncOlder, 3000);
 })();
 
 </script>
