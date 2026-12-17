@@ -154,7 +154,7 @@ body { background: #0c0e15; font-size: 13px; }
 #tvbar .px b { font-size: 15px; }
 #tvbar #pxSym, #tvbar #pxNext { display: none; }
 .bar { display: none !important; }
-.banner { margin: 6px 8px; background: #1e222d; border-color: var(--line); }
+#banner, .banner { display: none !important; }   /* the small snapshot badge on the chart says the data time */
 
 /* chart area */
 .panel { border: 0; border-radius: 0; background: var(--surface); }
@@ -171,7 +171,7 @@ body { background: #0c0e15; font-size: 13px; }
 .controls .seg button { min-height: 24px; height: 24px; padding: 0 7px; font-size: 11.5px; border: 0; color: var(--muted); background: transparent; }
 .controls .seg button[aria-pressed="true"] { color: var(--ink); background: #2a2e39; border-radius: 3px; }
 .controls > label.chk, .controls > .chipbtn { display: none !important; }
-.snapbadge { background: #1e222d; border-color: var(--line); }
+.snapbadge { background: #1e222d; border-color: var(--line); font-size: 11px; padding: 1px 8px; opacity: .85; }
 .overlaymsg { background: color-mix(in srgb, #131722 88%, transparent); }
 
 /* indicator dialog */
