@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MegaWhale チャート</title>
+<title>BTC 分析チャート（非公式）</title>
 <meta name="claude:search" content="MegaWhale、BitcoinHyper、Crypto Rover のチャート分析を再現した暗号資産のローソク足チャート。BitcoinHyper はフィボナッチの黄金帯、アンカード VWAP、出来高の POC、日足・週足の水平線、チャネル、ダイバージェンス、CVD、SFP の合流ゾーン。MegaWhale は一目均衡表、SMC の BOS・CHoCH、出来高プロファイル、Cipher A・B、RSI ダイバージェンス、SST レジームを重ね、1h・4h・1D・1W の状態を一覧できる。指標は公開の定義からの再実装。">
 <style>
 /* Layout: header with live status, control strip, indicator toggles, price pane + lower pane, then the four-timeframe state board. Tokens first, charts read them. */
@@ -122,7 +122,7 @@ a { color: var(--accent); }
 <div class="wrap">
   <div class="top">
     <div>
-      <h1><span id="anaTitle">MegaWhale チャート</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span></h1>
+      <h1><span id="anaTitle">MegaWhale の手法の再現（非公式）</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span></h1>
       <p class="sub" id="anaSub">MegaWhale が動画で使う指標の組み合わせ(公開されている定義からの再実装)を、実際の足の上に重ねて見る画面です。時間軸ごとに、彼が出している指標の組み合わせから始まります。</p>
       <p class="disc" id="anaDisc" role="note">未検証の表示です。検定では優位なし。売買の助言ではありません。</p>
       <div class="anarow"><div class="seg" role="group" aria-label="分析者" id="anaseg"><button type="button" data-an="mw">MegaWhale</button><button type="button" data-an="bh">BitcoinHyper</button><button type="button" data-an="rv">Crypto Rover</button><button type="button" data-an="cc">Crypto Currently</button></div></div>
@@ -3816,10 +3816,10 @@ var RX = (function () {
     $('symSel').innerHTML = list.map((s) => `<option value="${s}"${s === state.sym ? ' selected' : ''}>${s}</option>`).join('');
   }
   const AN_TXT = {
-    mw: { disc: '未検証の表示です。旗(再現)と彼の記録・見通しは検定で優位なし、ほかの指標は未検定。売買の助言ではありません。', h1: 'MegaWhale チャート', sub: 'MegaWhale が動画で使う指標の組み合わせ(公開されている定義からの再実装)を、実際の足の上に重ねて見る画面です。時間軸ごとに、彼が出している指標の組み合わせから始まります。' },
-    cc: { disc: '未検証の表示です。本人が 2026-11〜12 の動画 8 本で言った長期の判断との照合だけ(53 個中 52 個が一致)で、将来を当てる検定はしていません。売買の助言ではありません。', h1: 'Crypto Currently チャート', sub: 'Crypto Currently が週足で使う 3 つの道具(50 週線 ±3% のトレンド、200 週線からの距離の地域、週足レンジの上抜け・下抜けと失敗)を、決まった規則で毎回計算して重ねる画面です。下段は 200 週線からの距離です。' },
-    rv: { disc: '未検証の表示です。本人が動画で言った長期の水準との照合だけ(36 個中 32 個が ±3% 以内)で、将来を当てる検定はしていません。売買の助言ではありません。', h1: 'Crypto Rover チャート', sub: 'Crypto Rover の長期の見立て(週足の 6〜9 年平均、2022 安値からのフィボ、実現価格、底のサイン 8 個、半減期と弱気相場の時計)を、決まった規則で毎回計算して重ねる画面です。下段は一番深い谷と比べる RSI ダイバージェンスです。' },
-    bh: { disc: '未検証の表示です。合流ゾーンは検定で不合格(優位なし)、ほかの道具は未検定。売買の助言ではありません。', h1: 'BitcoinHyper チャート', sub: 'BitcoinHyper が動画で手で引く道具(フィボナッチの黄金帯、アンカード VWAP、出来高の POC、日足・週足の水平線、チャネル、ダイバージェンス、CVD、SFP)を、決まった規則で自動に引き、根拠が重なる価格帯(合流ゾーン)を出す画面です。' },
+    mw: { disc: '未検証の表示です。旗(再現)と彼の記録・見通しは検定で優位なし、ほかの指標は未検定。売買の助言ではありません。', h1: 'MegaWhale の手法の再現（非公式）', sub: 'MegaWhale が動画で使う指標の組み合わせ(公開されている定義からの再実装)を、実際の足の上に重ねて見る画面です。時間軸ごとに、彼が出している指標の組み合わせから始まります。' },
+    cc: { disc: '未検証の表示です。本人が 2026-11〜12 の動画 8 本で言った長期の判断との照合だけ(53 個中 52 個が一致)で、将来を当てる検定はしていません。売買の助言ではありません。', h1: 'Crypto Currently の手法の再現（非公式）', sub: 'Crypto Currently が週足で使う 3 つの道具(50 週線 ±3% のトレンド、200 週線からの距離の地域、週足レンジの上抜け・下抜けと失敗)を、決まった規則で毎回計算して重ねる画面です。下段は 200 週線からの距離です。' },
+    rv: { disc: '未検証の表示です。本人が動画で言った長期の水準との照合だけ(36 個中 32 個が ±3% 以内)で、将来を当てる検定はしていません。売買の助言ではありません。', h1: 'Crypto Rover の手法の再現（非公式）', sub: 'Crypto Rover の長期の見立て(週足の 6〜9 年平均、2022 安値からのフィボ、実現価格、底のサイン 8 個、半減期と弱気相場の時計)を、決まった規則で毎回計算して重ねる画面です。下段は一番深い谷と比べる RSI ダイバージェンスです。' },
+    bh: { disc: '未検証の表示です。合流ゾーンは検定で不合格(優位なし)、ほかの道具は未検定。売買の助言ではありません。', h1: 'BitcoinHyper の手法の再現（非公式）', sub: 'BitcoinHyper が動画で手で引く道具(フィボナッチの黄金帯、アンカード VWAP、出来高の POC、日足・週足の水平線、チャネル、ダイバージェンス、CVD、SFP)を、決まった規則で自動に引き、根拠が重なる価格帯(合流ゾーン)を出す画面です。' },
   };
   /* what was tested: BitcoinHyper's confluence zones (failed), MegaWhale's flag replica and his recorded calls (no edge); everything else is untested */
   const BADGE = { ind_bhCZ: ['検定: 不合格', 'ng'], optFlags: ['検定: 優位なし', 'ng'], optRec: ['検定: 優位なし', 'ng'] };
