@@ -75,6 +75,8 @@ details.indbox > summary .muted { font-size: 13px; }
 .cftip .cfn { color: var(--muted); font-size: 11px; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
 .refbtn { font: inherit; font-size: 14px; line-height: 1; color: var(--muted); background: transparent; border: 0; border-radius: 6px; width: 26px; height: 26px; padding: 0; margin-left: 4px; cursor: pointer; vertical-align: middle; }
 .refbtn:hover { color: var(--ink); }
+.solobtn { font: inherit; font-size: 12.5px; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px; margin-left: 6px; cursor: pointer; vertical-align: middle; }
+.solobtn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .refbtn:disabled { cursor: default; opacity: .6; }
 .refbtn.spin { animation: refspin .8s linear infinite; }
 @keyframes refspin { to { transform: rotate(360deg); } }
@@ -239,6 +241,9 @@ body.tv-ind #tvback { display: block; }
 }
 #tvbar #btnRefresh { position: sticky; right: -6px; margin-right: -6px !important; padding-right: 6px !important; width: 34px !important; min-width: 34px !important; z-index: 2; background: var(--bg); box-shadow: -6px 0 6px var(--bg); border-radius: 0; flex: none; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; margin: 0; font-size: 15px; color: var(--muted); }
 #tvbar #btnRefresh:hover { color: var(--ink); }
+#tvbar #btnSolo { flex: none; border: 1px solid #363a45; border-radius: 4px; height: 28px; min-height: 28px; padding: 0 10px; margin: 0 2px; }
+#tvbar #btnSolo[aria-pressed="true"] { color: #2962ff; border-color: #2962ff; }
+@media (max-width: 760px) { #tvbar .tvlong { display: none; } }
 
 </style>
 </head>
@@ -246,7 +251,7 @@ body.tv-ind #tvback { display: block; }
 <div class="wrap">
   <div class="top">
     <div>
-      <h1><span id="anaTitle">MegaWhale チャート</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span><button type="button" class="refbtn" id="btnRefresh" title="更新" aria-label="更新">↻</button></h1>
+      <h1><span id="anaTitle">MegaWhale チャート</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span><button type="button" class="refbtn" id="btnRefresh" title="更新" aria-label="更新">↻</button><button type="button" class="solobtn" id="btnSolo" aria-pressed="false" title="線の重なりと指標(ダイバージェンス)の重なりだけを表示。もう一度押すと元の表示">重なり</button></h1>
       <p class="sub" id="anaSub">MegaWhale が動画で使う指標の組み合わせ(公開されている定義からの再実装)を、実際の足の上に重ねて見る画面です。時間軸ごとに、彼が出している指標の組み合わせから始まります。</p>
       <p class="disc" id="anaDisc" role="note">未検証の表示です。検定では優位なし。売買の助言ではありません。</p>
       <div class="anarow"><div class="seg" role="group" aria-label="分析者" id="anaseg"><button type="button" data-an="mw">MegaWhale</button><button type="button" data-an="bh">BitcoinHyper</button><button type="button" data-an="rv">Crypto Rover</button><button type="button" data-an="cc">Crypto Currently</button></div></div>
@@ -281,6 +286,13 @@ body.tv-ind #tvback { display: block; }
     <div class="indhead"><span class="muted" id="indnote"></span>
       <button type="button" class="chipbtn" id="btnPreset">既定に戻す</button>
       <button type="button" class="chipbtn" id="btnIndOff">すべて消す</button></div>
+    <div class="indrow" id="indrowCF">
+      <span class="muted rxhead">重なり(オシレーター・コンフルエンス)</span>
+      <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA の 5 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり(構造・フィボ・POC・VWAP・SMA)</label>
+      <label class="chk" title="RSI・MFI・MACD・CVD のダイバージェンスが 3 本以内に 2 種以上そろった所(正規 ▲▼ と隠れ △▽ は別に数える)。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> ダイバージェンスの重なり(オシレーター RSI・MFI・MACD・CVD)</label>
+      <label class="chk" title="指標の重なりに、隠れダイバージェンス(価格は高い安値・指標は低い安値 = 続きの形。弱気はその逆)の重なりも出す。中抜きの △ / ▽。正規とは混ぜずに別に数えます"><input type="checkbox" id="ind_oscHid"> 隠れダイバージェンスも出す</label>
+      <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない</span>
+    </div>
     <div class="indrow" id="indrowMW">
       <label class="chk" title="TradingView 標準の定義(9・26・52、雲は 25 本先)"><input type="checkbox" id="ind_ichi"> 一目均衡表</label>
       <label class="chk" title="週足の 20 SMA と 21 EMA(下の時間軸では確定済みの週足の値)"><input type="checkbox" id="ind_bmsb"> ブルマーケットサポートバンド</label>
@@ -336,12 +348,6 @@ body.tv-ind #tvback { display: block; }
       <label class="chk" title="直近スイングのトレンド型フィボ拡張 1.272・1.618(スイングの後の反対向きの動きの端から)と、週足の SMA200・300。彼が Target と呼ぶ線の機械版"><input type="checkbox" id="ind_bhTG"> フィボ拡張・週足 SMA(彼の Target)</label>
       <label class="chk" title="彼の画面のように、水平の道具の名前と価格(Daily・Weekly・Monthly・Fib・POC・Liquidity・Ext など)を価格軸の横に出す。終値に近い 10 本まで(狭い画面は 4 本、短い名前)、同じ名前は上側・下側で 1 つずつ、重ならないようにずらします"><input type="checkbox" id="ind_bhAX"> 右端の名前ラベル</label>
       <label class="chk" title="下段の指標と価格のダイバージェンス。下段と価格チャートの両方に線。実線 = 通常、点線 = 隠れ"><input type="checkbox" id="optDivB"> ダイバージェンス</label>
-    </div>
-    <div class="indrow" id="indrowCF">
-      <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA の 5 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり</label>
-      <label class="chk" title="RSI・MFI・MACD・CVD のダイバージェンスが 3 本以内に 2 種以上そろった所(正規 ▲▼ と隠れ △▽ は別に数える)。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> 指標の重なり</label>
-      <label class="chk" title="指標の重なりに、隠れダイバージェンス(価格は高い安値・指標は低い安値 = 続きの形。弱気はその逆)の重なりも出す。中抜きの △ / ▽。正規とは混ぜずに別に数えます"><input type="checkbox" id="ind_oscHid"> 隠れも出す</label>
-      <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない</span>
     </div>
     <div class="indrow" id="indrowRX" hidden>
       <span class="muted rxhead">5 秒ごとのコマで見えた引き方(既定はオフ。線の引き方の再現で、売買の助言ではありません)</span>
@@ -4299,7 +4305,7 @@ var RX = (function () {
   const ozLabel = (z) => (z.hid ? '隠れの' : '') + (z.dir > 0 ? '強気' : '弱気');
 
   // ---------------------------------------------------------------- drawing, taps, focus
-  let cfRects = [], ozRects = [], cfHover = null, ozHover = null, foc = null;   // foc = { kind: 'cf' | 'oz', z, key }
+  let cfRects = [], ozRects = [], cfHover = null, ozHover = null, foc = null, solo = false;   // solo = the 重なり button: only the overlaps, every other layer hidden   // foc = { kind: 'cf' | 'oz', z, key }
   const layerCF = new IndLayer();
   layerCF.foc = true;   // still drawn in focus mode
   candles.attachPrimitive(layerCF);
@@ -4308,7 +4314,7 @@ var RX = (function () {
   layerCF.fnB = (ctx, sz) => {
     cfRects = [];
     if (foc && foc.kind === 'oz') return;
-    if (!cfOn && !(foc && foc.kind === 'cf')) return;
+    if (!cfOn && !solo && !(foc && foc.kind === 'cf')) return;
     const D = cfData();
     for (const z of foc ? [foc.z] : cfShown(D)) {
       const y1 = Y(z.hi), y2 = Y(z.lo);
@@ -4393,7 +4399,7 @@ var RX = (function () {
       ctx.fillStyle = z.dir > 0 ? up : dn; ctx.textBaseline = z.dir > 0 ? 'top' : 'bottom';
       ctx.fillText(t, x, y + (z.dir > 0 ? -5 : 5));
       ctx.globalAlpha = 1;
-      ozRects.push({ z, x, y: z.dir > 0 ? y + 2 : y - 2 });
+      ozRects.push({ z, x, y: z.dir > 0 ? y + 2 : y - 2, py });
     }
   }
   function drawOzFocus(ctx) {
@@ -4419,7 +4425,7 @@ var RX = (function () {
       drawLowFocus();
       return;
     }
-    if (ozOn) drawOzMarks(ctx, sz); else ozRects = [];
+    if (ozOn || solo) drawOzMarks(ctx, sz); else ozRects = [];
   };
 
   // the lower pane in focus: covered; for an oscillator overlap, only its indicators, stacked, with the two pivots joined
@@ -4504,15 +4510,35 @@ var RX = (function () {
     place(r.y - 10, r.y + 10, r.x);
   }
   const hitCf = (y) => { if (y == null) return null; let best = null, bd = Infinity; for (const r of cfRects) { const d = y < r.a ? r.a - y : y > r.b ? y - r.b : 0; if (d <= 8 && d < bd) { bd = d; best = r; } } return best; };   // 8 px of slack for a finger
-  const hitOz = (pt) => { if (!pt) return null; let best = null, bd = Infinity; for (const r of ozRects) { const d = Math.hypot(pt.x - r.x, pt.y - r.y); if (d <= 16 && d < bd) { bd = d; best = r; } } return best; };
-  function focEnter(kind, r) {
-    const B = S[state.tf];
-    foc = { kind, z: r.z, key: state.tf + '|' + B.c.length };
-    cfHover = ozHover = null;
+  const hitOz = (pt) => {   // 24 px round the mark, or anywhere on the bar between its high / low and the mark; checked before the bands
+    if (!pt) return null;
+    let best = null, bd = Infinity;
+    for (const r of ozRects) {
+      let d = Math.hypot(pt.x - r.x, pt.y - r.y);
+      if (Math.abs(pt.x - r.x) <= 10 && pt.y >= Math.min(r.py, r.y) - 4 && pt.y <= Math.max(r.py, r.y) + 4) d = Math.min(d, Math.abs(pt.x - r.x));
+      if (d <= 24 && d < bd) { bd = d; best = r; }
+    }
+    return best;
+  };
+  function hideOthers() {
+    if (FOC.on) return;
     FOC.on = true;
     for (const s of FOC.ser) { s.__vis = s.options().visible; s.__ap({ visible: false }); }
     for (const pl of FOC.pls) focHidePL(pl);
     candles.__sm([]);
+  }
+  function restoreOthers() {
+    if (!FOC.on || solo || foc) return;
+    FOC.on = false;
+    for (const s of FOC.ser) s.__ap({ visible: s.__vis });
+    for (const pl of FOC.pls) if (pl.__st) { pl.__ap(pl.__st); pl.__st = null; }
+    candles.__sm(candles.__mk);
+  }
+  function focEnter(kind, r) {
+    const B = S[state.tf];
+    foc = { kind, z: r.z, key: state.tf + '|' + B.c.length };
+    cfHover = ozHover = null;
+    hideOthers();
     focLow.hidden = false;
     if (kind === 'cf') tipCf(r); else tipOz(r);
     layer.redraw(); layerLow.redraw(); layerCF.redraw();
@@ -4521,26 +4547,23 @@ var RX = (function () {
   function focExit() {
     if (!foc) return;
     foc = null;
-    FOC.on = false;
-    for (const s of FOC.ser) s.__ap({ visible: s.__vis });
-    for (const pl of FOC.pls) if (pl.__st) { pl.__ap(pl.__st); pl.__st = null; }
-    candles.__sm(candles.__mk);
+    restoreOthers();   // in solo mode the other layers stay hidden
     focLow.hidden = true; tip.hidden = true;
     layer.redraw(); layerLow.redraw(); layerCF.redraw();
   }
   main.subscribeClick((p) => {
     if (!p || !p.point) return;
     if (foc) { focExit(); return; }   // any tap while focused (the band, the mark or elsewhere) puts everything back
-    const o = ozOn ? hitOz(p.point) : null;
+    const o = ozOn || solo ? hitOz(p.point) : null;
     if (o) { focEnter('oz', o); return; }
-    const r = cfOn ? hitCf(p.point.y) : null;
+    const r = cfOn || solo ? hitCf(p.point.y) : null;
     if (r) focEnter('cf', r);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && foc) focExit(); });
   const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   main.subscribeCrosshairMove((p) => {
     if (!canHover || foc) return;
-    const pt = p && p.point, o = pt && ozOn ? hitOz(pt) : null, r = !o && pt && cfOn ? hitCf(pt.y) : null;
+    const pt = p && p.point, o = pt && (ozOn || solo) ? hitOz(pt) : null, r = !o && pt && (cfOn || solo) ? hitCf(pt.y) : null;
     const oz = o ? o.z : null, cz = r ? r.z : null;
     if (oz === ozHover && cz === cfHover) return;
     ozHover = oz; cfHover = cz;
@@ -4552,7 +4575,17 @@ var RX = (function () {
     $(id).checked = get();
     $(id).addEventListener('change', (e) => { focExit(); set(e.target.checked); cfHover = ozHover = null; tip.hidden = true; layerCF.redraw(); });
   }
-  window.__mwCF = { zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
+  // the 重なり button: only the two overlap layers (whatever their switches say); again: every layer and switch exactly as before. Nothing saved changes.
+  function setSolo(v) {
+    focExit();
+    solo = !!v;
+    if (solo) hideOthers(); else restoreOthers();
+    $('btnSolo').setAttribute('aria-pressed', String(solo));
+    cfHover = ozHover = null; tip.hidden = true;
+    layer.redraw(); layerLow.redraw(); layerCF.redraw();
+  }
+  $('btnSolo').addEventListener('click', () => setSolo(!solo));
+  window.__mwCF = { get solo() { return solo; }, setSolo, zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
     osc: (tf, nc) => { const B = S[tf || state.tf]; return ozCalc(B, nc == null ? B.c.length : nc); }, ozHindsight, oz: () => ozData(), get foc() { return foc; },
     focState: () => ({ on: FOC.on, ser: [...FOC.ser].map((s) => s.options().visible), pls: [...FOC.pls].map((pl) => { const o = pl.options(); return [o.lineVisible, o.axisLabelVisible]; }), mk: candles.markers().length }) };
 
@@ -4581,7 +4614,8 @@ var RX = (function () {
   sep();
   bar.appendChild($('tfseg'));
   sep();
-  btn('ƒx インジケーター', 'インジケーターを選ぶ', openInd);
+  if ($('btnSolo')) bar.appendChild($('btnSolo'));   // 重なり: only the overlaps (before ƒx so that a phone shows it without scrolling)
+  btn('ƒx', 'インジケーターを選ぶ', openInd).innerHTML = 'ƒx<span class="tvlong"> インジケーター</span>';
   sep();
   var logB = btn('log', '対数目盛り', function () { var c = $('optLog'); c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); sync(); });
   btn('A', '価格の目盛りを自動に戻す', function () { mw.main.priceScale('right').applyOptions({ autoScale: true }); mw.low.priceScale('right').applyOptions({ autoScale: true }); });
