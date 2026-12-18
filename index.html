@@ -290,11 +290,12 @@ body.tv-ind #tvback { display: block; }
     <summary><b>指標と表示</b> <span class="muted" id="indsumTxt"></span></summary>
     <div class="indrow" id="indrowCF">
       <span class="muted rxhead">重なり(オシレーター・コンフルエンス)</span>
+      <label class="chk" title="15 の要素(形・出来高・平均・暦・キリ番の 5 つの軸)が、いまの値 ±15% のどこで重なるか。軸の中は最大、軸の重みは −ln(覆う割合)。軸を丸ごとずらした偶然 200 回と比べた上位 3 つ(右端の 1・2・3)。偶然でこれ以上が 5% 未満の帯は白い枠(一度そうなったら 20% 未満の間は残す)。閉じた足で計算。帯をタップで根拠"><input type="checkbox" id="ind_cf15"> 合流 v2(15 要素)</label>
       <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA・日足POC(まだ触れていない確定日の POC)の 6 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり(構造・フィボ・POC・VWAP・SMA・日足POC)</label>
       <label class="chk" title="日足(UTC)のフットプリント POC。1 分足の出来高を高値〜安値に配った近似。15m・1h・4h はまだ触れていない POC を上下 3 本ずつ右端まで、今日の分は点線(値は価格軸)。1D は各足の点。線か点のタップで日付・値・いまからの %。表示だけのスイッチで、線の重なりの数には切っても入ります"><input type="checkbox" id="ind_dpoc"> 日足 POC</label>
       <label class="chk" title="RSI・MFI・MACD・CVD のダイバージェンスが 3 本以内に 2 種以上そろった所(正規 ▲▼ と隠れ △▽ は別に数える)。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> ダイバージェンスの重なり(オシレーター RSI・MFI・MACD・CVD)</label>
       <label class="chk" title="指標の重なりに、隠れダイバージェンス(価格は高い安値・指標は低い安値 = 続きの形。弱気はその逆)の重なりも出す。中抜きの △ / ▽。正規とは混ぜずに別に数えます"><input type="checkbox" id="ind_oscHid"> 隠れダイバージェンスも出す</label>
-      <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない</span>
+      <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない。合流 v2 は軸を丸ごとずらした偶然 200 回と比べた(勝ちやすさは検定していない)</span>
     </div>
     <div class="indrow optrow" id="optsMW">
     <label class="chk" title="WaveTrend(10, 21)が ±53 の外で交差した足。彼の旗(非公開)の近似。既定はオフ"><input type="checkbox" id="optFlags"> 旗(再現)</label>
@@ -2149,6 +2150,233 @@ var RX = (function () {
     mw: { RSI_LEVELS, rsiCrossEvents, dropProjection, rsiTriangle, gaussian, gaussianBreaks, macroBottoms, CYCLES_PRE, cycles, measuredMove, grayBoxes },
   };
 })();
+
+</script>
+<script>
+/* 合流 v2 (15 factors, 5 independent axes, compared with chance). Port of video/confluence/conf15.py: Ctx.factors and method_B2 with
+   agg = 'max', weight = 'info', always = true (the definition there is the reference; keep the two in step).
+   As of a closed bar i of the timeframe shown (pivots once their right K bars are closed, daily / weekly bars only when closed).
+   Axes: S 形 (swings 3 timeframes, Fib retrace / extension, anchored VWAP, equal highs / lows), V 出来高 (VP POC / VA, untouched daily / weekly POC),
+   M 平均 (SMA 50/100/200, weekly SMA 50/200), C 暦 (previous day / week / month high-low, VWAP from the week / month start), P キリ番.
+   Score on a log-price grid of 600 points over price +-15%: each factor a triangle of half-width w = ln(1 + 0.5 ATR / price); per axis the max;
+   axis weight = -ln(share of the range the axis covers). Chance: each axis shifted circularly at random, 200 times; p = share of chance maxima >= the point.
+   Top 3 points (one per 2w). Pure functions, no DOM. */
+const CF15 = (function () {
+  const GROUP = { swing4: 'S', swingD: 'S', swingW: 'S', fibR: 'S', fibX: 'S', avwap: 'S', eqHL: 'S', vp: 'V', dpoc: 'V', wpoc: 'V', sma4: 'M', smaW: 'M', prev: 'C', vwapC: 'C', round: 'P' };
+  const JA = { swing4: 'スイング', swingD: '日足スイング', swingW: '週足スイング', fibR: 'フィボ戻し', fibX: 'フィボ延長', avwap: 'アンカード VWAP', eqHL: 'そろった高安',
+    vp: '出来高 POC・VA', dpoc: '日足 POC', wpoc: '週足 POC', sma4: 'SMA', smaW: '週足 SMA', prev: '前日・前週・前月の高安', vwapC: '週・月初めからの VWAP', round: 'キリ番' };
+  const GJA = { S: '形', V: '出来高', M: '平均', C: '暦', P: 'キリ番' }, GORD = ['S', 'V', 'M', 'C', 'P'];
+  const VIS = 120, K4 = 5, RNG = 0.15, NG = 600, NNULL = 200, KMAX = 3;
+  const TFSEC = { '15m': 900, '1h': 3600, '4h': 14400, '1D': 86400 };
+
+  const bisR = (a, x) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= x) lo = m + 1; else hi = m; } return lo; };
+  const bisL = (a, x) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; };
+  const roundHalfEven = (x) => { const f = Math.floor(x), d = x - f; return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 === 0 ? f : f + 1); };   // Python round()
+
+  function atrArr(h, l, c, n) {   // conf15.atr: seed = mean of the first n true ranges (bars 1..n), then Wilder
+    n = n || 14;
+    const N = h.length, out = new Float64Array(N).fill(NaN);
+    if (N <= n) return out;
+    const tr = (k) => Math.max(h[k] - l[k], Math.abs(h[k] - c[k - 1]), Math.abs(l[k] - c[k - 1]));
+    let a = 0; for (let k = 1; k <= n; k++) a += tr(k); a /= n; out[n] = a;
+    for (let i = n + 1; i < N; i++) { a = (a * (n - 1) + tr(i)) / n; out[i] = a; }
+    return out;
+  }
+  function pivots(h, l, K, lo, hi) {   // confirmed pivots among bars lo..hi-1 (ties count)
+    const H = [], L = [];
+    for (let i = Math.max(lo, K); i < hi - K; i++) {
+      let mx = -Infinity, mn = Infinity;
+      for (let j = i - K; j <= i + K; j++) { if (h[j] > mx) mx = h[j]; if (l[j] < mn) mn = l[j]; }
+      if (h[i] === mx) H.push(i);
+      if (l[i] === mn) L.push(i);
+    }
+    return [H, L];
+  }
+  function vpLevels(h, l, v, a, b, nb) {   // bars a..b-1: POC, VAH, VAL (48 rows over the range, volume spread evenly)
+    nb = nb || 48;
+    let lo = Infinity, hi = -Infinity;
+    for (let k = a; k < b; k++) { if (l[k] < lo) lo = l[k]; if (h[k] > hi) hi = h[k]; }
+    if (!(hi > lo)) return [lo, lo, lo];
+    const step = (hi - lo) / nb, prof = new Float64Array(nb);
+    for (let k = a; k < b; k++) {
+      const i0 = Math.min(nb - 1, Math.trunc((l[k] - lo) / step)), i1 = Math.min(nb - 1, Math.trunc((h[k] - lo) / step));
+      for (let r = i0; r <= i1; r++) prof[r] += v[k] / (i1 - i0 + 1);
+    }
+    let pc = 0, tot = 0; for (let r = 0; r < nb; r++) { tot += prof[r]; if (prof[r] > prof[pc]) pc = r; }
+    let A = pc, Bq = pc, s = prof[pc];
+    while (s < 0.7 * tot) {
+      const up = Bq + 1 < nb ? prof[Bq + 1] : -1, dn = A - 1 >= 0 ? prof[A - 1] : -1;
+      if (up >= dn) { Bq++; s += up; } else { A--; s += dn; }
+    }
+    return [lo + (pc + 0.5) * step, lo + (Bq + 1) * step, lo + A * step];
+  }
+
+  /* T: { tf bars, '4h', '1D', '1W' } as { t, o, h, l, c, v } arrays (t in unix s); dpoc: { days: [[day start, poc, first touch | 0]], asof } or null */
+  function ctx(T, tf, dpoc) {
+    const B = T[tf], B4 = T['4h'], n = B.t.length;
+    const hlc3 = new Float64Array(n), cs = new Float64Array(n), pv = new Float64Array(n), cv = new Float64Array(n);
+    for (let i = 0; i < n; i++) { hlc3[i] = (B.h[i] + B.l[i] + B.c[i]) / 3; cs[i] = (i ? cs[i - 1] : 0) + B.c[i]; pv[i] = (i ? pv[i - 1] : 0) + hlc3[i] * B.v[i]; cv[i] = (i ? cv[i - 1] : 0) + B.v[i]; }
+    // weekly POC from the 4h bars (Monday weeks), fixed when the week closes
+    const wk4 = B4.t.map((t) => Math.floor((t - 4 * 86400) / (7 * 86400))), wpoc = [];
+    for (let a = 0; a < wk4.length;) {
+      let b = a; while (b < wk4.length && wk4[b] === wk4[a]) b++;
+      if (b - a >= 42) wpoc.push([wk4[a], vpLevels(B4.h, B4.l, B4.v, a, b)[0], b - 1]);
+      a = b;
+    }
+    return { T, tf, B, B4, st: TFSEC[tf], atr: atrArr(B.h, B.l, B.c), hlc3, cs, pv, cv, wpoc, dpoc };
+  }
+  const vwap = (C, a, b) => (C.pv[b] - (a ? C.pv[a - 1] : 0)) / (C.cv[b] - (a ? C.cv[a - 1] : 0));   // bars a..b
+
+  function factors(C, i) {
+    const B = C.B, h = B.h, l = B.l, c = B.c, v = B.v, t = B.t, px = c[i], a = C.atr[i], tend = t[i] + C.st, lo0 = Math.max(0, i - VIS + 1), out = [];
+    const put = (p, f, lab, ref) => out.push([p, f, lab, ref || null]);
+    // 1 swings of this timeframe (K = 5, last 120 bars)
+    const [Hs, Ls] = pivots(h, l, K4, lo0, i + 1);
+    for (const j of Hs) put(h[j], 'swing4', '高値', { j });
+    for (const j of Ls) put(l[j], 'swing4', '安値', { j });
+    // 2 daily swings (closed days, last 365, K = 5)
+    const D = C.T['1D'], nd = bisR(D.t, tend - 86400);
+    const [dH, dL] = pivots(D.h, D.l, 5, Math.max(0, nd - 365), nd);
+    for (const j of dH) put(D.h[j], 'swingD', '日足 高値', { t: D.t[j] });
+    for (const j of dL) put(D.l[j], 'swingD', '日足 安値', { t: D.t[j] });
+    // 3 weekly swings (K = 3, last 156)
+    const W = C.T['1W'], nw = bisR(W.t, tend - 7 * 86400);
+    const [wH, wL] = pivots(W.h, W.l, 3, Math.max(0, nw - 156), nw);
+    for (const j of wH) put(W.h[j], 'swingW', '週足 高値', { t: W.t[j] });
+    for (const j of wL) put(W.l[j], 'swingW', '週足 安値', { t: W.t[j] });
+    // 4-6 the big move of the last 120 bars: Fib retrace / extension, anchored VWAP from its high and low
+    let jh = lo0, jl = lo0;
+    for (let k = lo0; k <= i; k++) { if (h[k] > h[jh]) jh = k; if (l[k] < l[jl]) jl = k; }
+    const Hh = h[jh], Ll = l[jl], rng = Hh - Ll, down = jh < jl;
+    for (const r of [0.382, 0.5, 0.618, 0.786]) put(down ? Ll + rng * r : Hh - rng * r, 'fibR', 'フィボ ' + r, { jh, jl });
+    for (const e of [1.272, 1.618]) put(down ? Hh - rng * e : Ll + rng * e, 'fibX', '延長 ' + e, { jh, jl });
+    for (const [j0, nm] of [[jh, '高値から'], [jl, '安値から']]) if (j0 < i) put(vwap(C, j0, i), 'avwap', 'AVWAP ' + nm, { j: j0 });
+    // 7 equal highs / lows not taken yet
+    for (const [P, arr, sgn, nm] of [[Hs, h, 1, 'そろった高値'], [Ls, l, -1, 'そろった安値']]) {
+      for (let x = 0; x < P.length; x++) for (let y = x + 1; y < P.length; y++) {
+        const p1 = arr[P[x]], p2 = arr[P[y]];
+        if (Math.abs(p1 - p2) <= 0.1 * a) {
+          const ext = sgn > 0 ? Math.max(p1, p2) : Math.min(p1, p2);
+          let ok = true;
+          for (let k = P[y] + 1; k <= i; k++) if (sgn > 0 ? arr[k] >= ext : arr[k] <= ext) { ok = false; break; }
+          if (ok) put((p1 + p2) / 2, 'eqHL', nm, { j: P[x], j2: P[y] });
+        }
+      }
+    }
+    // 8 volume profile of the last 120 bars
+    const [poc, vah, val] = vpLevels(h, l, v, lo0, i + 1);
+    put(poc, 'vp', 'POC', { j: lo0 }); put(vah, 'vp', 'VAH', { j: lo0 }); put(val, 'vp', 'VAL', { j: lo0 });
+    // 9 untouched daily POCs (closed days; touched later than tend = not touched yet); bars after the snapshot are checked too
+    if (C.dpoc) {
+      let i0 = i + 1; while (i0 > 0 && t[i0 - 1] + C.st > C.dpoc.asof) i0--;
+      for (const [d0, p, touch] of C.dpoc.days) {
+        if (d0 + 86400 > tend) break;
+        if (!(touch === 0 || touch > tend)) continue;
+        let hit = false;
+        for (let k = Math.max(i0, bisL(t, d0 + 86400)); k <= i; k++) if (l[k] <= p && p <= h[k]) { hit = true; break; }
+        if (!hit) put(p, 'dpoc', '日足 POC ' + new Date(d0 * 1000).toISOString().slice(5, 10).replace('-', '/'), { t: d0 });
+      }
+    }
+    // 10 untouched weekly POCs (4h bars up to the last one closed by tend)
+    const B4 = C.B4, i4 = bisR(B4.t, tend - 14400) - 1, cw = Math.floor((t[i] - 4 * 86400) / (7 * 86400));
+    for (const [w, p, jend] of C.wpoc) {
+      if (w >= cw || jend > i4) continue;
+      let hit = false;
+      for (let k = jend + 1; k <= i4; k++) if (B4.l[k] <= p && p <= B4.h[k]) { hit = true; break; }
+      if (!hit) put(p, 'wpoc', '週足 POC', { t: B4.t[jend] });
+    }
+    // 11 SMA 50 / 100 / 200 of this timeframe
+    for (const k of [50, 100, 200]) if (i >= k) put((C.cs[i] - C.cs[i - k]) / k, 'sma4', 'SMA' + k, { k });
+    // 12 weekly SMA 50 / 200 (closed weeks)
+    for (const k of [50, 200]) if (nw >= k) { let s = 0; for (let q = nw - k; q < nw; q++) s += W.c[q]; put(s / k, 'smaW', '週 SMA' + k, { k }); }
+    // 13 previous day / week / month high and low
+    if (nd >= 1) { put(D.h[nd - 1], 'prev', '前日高値'); put(D.l[nd - 1], 'prev', '前日安値'); }
+    if (nw >= 1) { put(W.h[nw - 1], 'prev', '前週高値'); put(W.l[nw - 1], 'prev', '前週安値'); }
+    const cur = new Date(t[i] * 1000), m0 = Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth(), 1) / 1000, pm0 = Date.UTC(cur.getUTCFullYear(), cur.getUTCMonth() - 1, 1) / 1000;
+    const a0 = bisL(B4.t, pm0), a1 = bisL(B4.t, m0);
+    if (a1 > a0) { let mx = -Infinity, mn = Infinity; for (let k = a0; k < a1; k++) { mx = Math.max(mx, B4.h[k]); mn = Math.min(mn, B4.l[k]); } put(mx, 'prev', '前月高値'); put(mn, 'prev', '前月安値'); }
+    // 14 VWAP from the week / month start (bars of this timeframe)
+    const ws = bisL(t, (cw * 7 + 4) * 86400), ms = bisL(t, m0);
+    for (const [s0, nm] of [[ws, '週初めから'], [ms, '月初めから']]) if (s0 <= i) put(vwap(C, s0, i), 'vwapC', 'VWAP ' + nm, { j: s0 });
+    // 15 round numbers
+    const step = Math.pow(10, Math.floor(Math.log10(px))) / 2, k0 = Math.floor(px * (1 - RNG) / step), k1 = Math.ceil(px * (1 + RNG) / step);
+    for (let k = k0; k <= k1; k++) put(k * step, 'round', (k * step).toLocaleString('en-US'));
+    const lo = px * (1 - RNG), hi = px * (1 + RNG);
+    return { items: out.filter(([p]) => isFinite(p) && lo <= p && p <= hi), px, atr: a };
+  }
+
+  function mulberry32(seed) { return function () { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }; }
+  function seedOf(s) { let x = 2166136261; for (let k = 0; k < s.length; k++) { x ^= s.charCodeAt(k); x = Math.imul(x, 16777619); } return x >>> 0; }
+
+  /* method_B2 (agg max, weight info, always). shifts: optional fixed list (r-major, axis-minor) for checks against the Python reference */
+  function score(items, px, tol, seed, shifts) {
+    const w = Math.log(1 + tol / px), x0 = Math.log(px * (1 - RNG)), x1 = Math.log(px * (1 + RNG)), dx = (x1 - x0) / (NG - 1);
+    const X = new Float64Array(NG); for (let k = 0; k < NG; k++) X[k] = x0 + k * dx; X[NG - 1] = x1;
+    const gp = {};
+    for (const [p, f] of items) {
+      const g = GROUP[f], u = Math.log(p);
+      const pr = gp[g] || (gp[g] = new Float64Array(NG));
+      for (let k = 0; k < NG; k++) { const y = 1 - Math.abs(X[k] - u) / w; if (y > pr[k]) pr[k] = y; }
+    }
+    const order = GORD.filter((g) => gp[g]);
+    if (!order.length) return { zones: [], w, used: [] };
+    const Wt = {}, S = new Float64Array(NG);
+    for (const g of order) {
+      const pr = gp[g]; let cov = 0; for (let k = 0; k < NG; k++) if (pr[k] > 0) cov++;
+      cov /= NG; Wt[g] = -Math.log(Math.min(Math.max(cov, 1e-3), 0.999));
+      for (let k = 0; k < NG; k++) { pr[k] *= Wt[g]; S[k] += pr[k]; }
+    }
+    const rnd = mulberry32(seed), nulls = new Float64Array(NNULL), acc = new Float64Array(NG), used = [];
+    let q = 0;
+    for (let r = 0; r < NNULL; r++) {
+      acc.fill(0);
+      for (const g of order) {
+        const s = shifts ? shifts[q++] : Math.floor(rnd() * NG), pr = gp[g];
+        if (!shifts) used.push(s);
+        for (let k = 0; k < NG; k++) { let m = k - s; if (m < 0) m += NG; acc[k] += pr[m]; }   // np.roll(pr, s)
+      }
+      let mx = -Infinity; for (let k = 0; k < NG; k++) if (acc[k] > mx) mx = acc[k];
+      nulls[r] = mx;
+    }
+    const rad = Math.max(1, roundHalfEven(2 * w / dx)), idx = Array.from({ length: NG }, (_, k) => k).sort((a, b) => S[b] - S[a] || a - b);
+    const taken = new Uint8Array(NG), peaks = [];
+    for (const k of idx) {
+      if (S[k] <= 0 || peaks.length >= KMAX) break;
+      if (taken[k]) continue;
+      peaks.push(k); for (let m = Math.max(0, k - rad); m <= Math.min(NG - 1, k + rad); m++) taken[m] = 1;
+    }
+    const zones = peaks.map((k) => {
+      const c = X[k], ev = items.filter(([p]) => Math.abs(Math.log(p) - c) <= w);
+      let ge = 0; for (let r = 0; r < NNULL; r++) if (nulls[r] >= S[k]) ge++;
+      const fams = [...new Set(ev.map((e) => e[1]))], groups = GORD.filter((g) => fams.some((f) => GROUP[f] === g));
+      let elo = Infinity, ehi = -Infinity; for (const [p] of ev) { elo = Math.min(elo, p); ehi = Math.max(ehi, p); }
+      return { c, mid: Math.exp(c), lo: Math.exp(c - w), hi: Math.exp(c + w), elo, ehi, score: S[k], p: ge / NNULL, ev, fams, groups, n: fams.length };
+    });
+    return { zones, w, used };
+  }
+
+  /* top 3 at the closed bar i, with 'strong': p < 5 %, kept while p < 20 % (hysteresis over the last `hist` closed bars, recomputed, nothing stored).
+     memo: a Map kept by the caller for one data version (bar time -> result) */
+  function at(C, i, memo) {
+    const one = (j) => {
+      if (memo && memo.has(C.B.t[j])) return memo.get(C.B.t[j]);
+      const F = factors(C, j), R = score(F.items, F.px, 0.5 * F.atr, seedOf(C.tf + '|' + C.B.t[j]));
+      const res = { i: j, t: C.B.t[j], px: F.px, atr: F.atr, nitems: F.items.length, zones: R.zones, w: R.w };
+      if (memo) memo.set(C.B.t[j], res);
+      return res;
+    };
+    let prev = [], res = null;
+    for (let j = Math.max(30, i - 29); j <= i; j++) {
+      res = one(j);
+      for (const z of res.zones) z.strong = z.p < 0.05 || (z.p < 0.2 && prev.some((u) => Math.abs(u - z.c) <= res.w));
+      prev = res.zones.filter((z) => z.strong).map((z) => z.c);
+    }
+    return res;
+  }
+
+  return { GROUP, JA, GJA, GORD, TFSEC, ctx, factors, score, at, seedOf, mulberry32, atrArr, vpLevels, pivots };
+})();
+if (typeof module !== 'undefined') module.exports = CF15;
 
 </script>
 <script>
@@ -4187,6 +4415,20 @@ var RX = (function () {
   const NOTE_ED = '重なりは描き方の一致で、勝ちやすさは検定していない';
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v === '1'; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { /* storage may be off */ } };
+  // 合流 v2 (cf15_core.js): top 3 on the last closed bar, strong = framed
+  let c2On = lsGet('mwlive.cf15', true), c2Rects = [], c2Hover = null, c2Memo = new Map(), c2MemoKey = '', c2Key = '', c2Res = null;
+  const C2_TF = { '15m': 1, '1h': 1, '4h': 1, '1D': 1 };
+  function c2Data() {
+    const tf = state.tf, B = S && S[tf];
+    if (!ready || !B || !C2_TF[tf] || B.c.length < 60 || !S['4h'] || !S['4h'].t.length || !S['1D'].t.length || !S['1W'].t.length) return null;
+    const n = B.c.length, i = n - 2;   // the forming bar never counts
+    const dk = [tf, n, B.t[0], DPOC ? DPOC.asof : 0, S['4h'].t.length, S['1D'].t.length, S['1W'].t.length].join('|');
+    if (dk !== c2MemoKey) { c2MemoKey = dk; c2Memo = new Map(); c2Key = ''; }
+    const key = dk + '|' + B.t[i];
+    if (key !== c2Key) { c2Key = key; try { c2Res = CF15.at(CF15.ctx({ [tf]: B, '4h': S['4h'], '1D': S['1D'], '1W': S['1W'] }, tf, DPOC), i, c2Memo); } catch (e) { c2Res = null; } }
+    return c2Res;
+  }
+  const c2Lab = (f, lab) => (f === 'swing4' ? 'スイング' + lab : f === 'round' ? 'キリ番 ' + lab : f === 'vp' ? '出来高 ' + lab : lab);
   let cfOn = lsGet(CF_LS, true), ozOn = lsGet(OZ_LS, true), ozHid = lsGet('mwlive.oscH1', true);
   function cfZones(B) {
     const n = B.c.length, VIS = 120, K = 5, h = B.h, l = B.l, c = B.c;
@@ -4347,8 +4589,25 @@ var RX = (function () {
   focSer(candles, true);
   const WH = (a) => `rgba(255,255,255,${a})`;
   layerCF.fnB = (ctx, sz) => {
-    cfRects = [];
+    cfRects = []; c2Rects = [];
     if (foc && foc.kind === 'oz') return;
+    const c2Foc = foc && foc.kind === 'c2';
+    if (c2Foc || (!foc && (c2On || solo))) {   // 合流 v2: light fill, the strong ones framed and denser, rank 1-3 at the right
+      const R = c2Data();
+      if (R) R.zones.forEach((z, q) => {
+        if (c2Foc && z !== foc.z) return;
+        const y1 = Y(z.ehi), y2 = Y(z.elo);
+        if (y1 == null || y2 == null) return;
+        let a = Math.min(y1, y2), b = Math.max(y1, y2);
+        if (b - a < 6) { const m = (a + b) / 2; a = m - 3; b = m + 3; }
+        ctx.fillStyle = WH((z.strong ? 0.18 : 0.06) + (c2Foc || z === c2Hover ? 0.06 : 0));
+        ctx.fillRect(0, a, sz.width, b - a);
+        if (z.strong) { ctx.strokeStyle = WH(0.9); ctx.lineWidth = 1.5; ctx.strokeRect(0.75, a, sz.width - 1.5, b - a); }
+        if (!foc) { ctx.fillStyle = WH(0.85); ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(q + 1), sz.width - 20, (a + b) / 2); }
+        c2Rects.push({ z, a, b, rank: q + 1 });
+      });
+    }
+    if (c2Foc) return;
     if (!cfOn && !solo && !(foc && foc.kind === 'cf')) return;
     const D = cfData();
     for (const z of foc ? [foc.z] : cfShown(D)) {
@@ -4411,6 +4670,21 @@ var RX = (function () {
     }
     rightLabels(ctx, sz, L);
   }
+  function drawC2Focus(ctx, sz) {   // the factors of the band: each at its own price, from its anchor where it has one
+    const B = S[state.tf], z = foc.z, L = [], n = B.c.length;
+    const DASH = { S: [], V: [10, 4], M: [6, 3], C: [2, 3], P: [1, 4] };
+    for (const [p, f, lab, ref] of z.ev) {
+      const y = Y(p); if (y == null) continue;
+      let x0 = 0;
+      if (ref && ref.j != null && ref.j < n) { const x = Xc(ref.j); if (x != null) x0 = Math.max(0, x); }
+      else if (ref && ref.t != null) { const x = X(tIdx(ref.t)); if (x != null) x0 = Math.max(0, x); }
+      ctx.strokeStyle = WH(0.85); ctx.lineWidth = 1.25; ctx.setLineDash(DASH[CF15.GROUP[f]] || []);
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(sz.width, y); ctx.stroke(); ctx.setLineDash([]);
+      if ((f === 'swing4' || f === 'eqHL') && ref) for (const j of [ref.j, ref.j2]) { if (j == null) continue; const x = Xc(j); if (x == null) continue; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.strokeStyle = WH(0.9); ctx.lineWidth = 1.5; ctx.stroke(); }
+      L.push({ y, t: `${c2Lab(f, lab)} ${fmtP(p)}` });
+    }
+    rightLabels(ctx, sz, L);
+  }
   function drawOzMarks(ctx, sz) {
     ozRects = [];
     const R = ozData();
@@ -4462,7 +4736,7 @@ var RX = (function () {
     if (foc) {
       const B = S && S[state.tf];
       if (!B || foc.key !== state.tf + '|' + B.c.length) { setTimeout(() => focExit(), 0); return; }   // a new bar or another timeframe ends the focus
-      if (foc.kind === 'cf') drawCfFocus(ctx, sz); else { drawOzFocus(ctx); drawOzMarks(ctx, sz); }
+      if (foc.kind === 'cf') drawCfFocus(ctx, sz); else if (foc.kind === 'c2') drawC2Focus(ctx, sz); else { drawOzFocus(ctx); drawOzMarks(ctx, sz); }
       drawLowFocus();
       return;
     }
@@ -4483,6 +4757,7 @@ var RX = (function () {
     const ctx = focCv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     if (foc.kind === 'cf') { focMsg.textContent = '帯の根拠の線だけを表示中 · タップで元に戻る'; return; }
+    if (foc.kind === 'c2') { focMsg.textContent = '合流 v2 の根拠だけを表示中 · 軸を丸ごとずらした偶然 200 回と比べた(勝ちやすさは検定していない) · タップで元に戻る'; return; }
     focMsg.textContent = '';
     const R = ozData(), z = foc.z, col = css(z.dir > 0 ? '--up' : '--down');
     if (!R) return;
@@ -4539,6 +4814,19 @@ var RX = (function () {
       + z.members.slice().sort((a, b) => b.p - a.p).map((m) => `<div class="cfr"><span>${esc(m.fa === 'f' ? 'フィボ ' + m.lab.replace(/^フィボ /, '') : m.fa === 's' ? (m.ref && m.ref.hi ? 'スイング高値' : 'スイング安値') : m.lab)}</span><span class="num">${fmtP(m.p)}</span></div>`).join('');
     place(r.a, r.b, null);
   }
+  function tipC2(r) {
+    if (!r) { tip.hidden = true; return; }
+    const z = r.z, B = S[state.tf], px = B.c[B.c.length - 1], mid = Math.sqrt(z.elo * z.ehi), dist = (mid / px - 1) * 100, inZ = z.elo <= px && px <= z.ehi;
+    let h = `<div class="cfh"><b class="num">${fmtP(z.elo)}〜${fmtP(z.ehi)}</b><span class="num">${inZ ? '' : (dist > 0 ? '+' : '') + dist.toFixed(1) + '%'}</span></div>`
+      + `<div class="cfr"><span>合流 v2 #${r.rank}${z.strong ? ' · 強い' : ''}</span><span class="num">${z.groups.length} 軸 ${z.n} 要素</span></div>`
+      + `<div class="cfr"><span>偶然でこれ以上</span><span class="num">${Math.round(z.p * 100)}%</span></div>`;
+    for (const g of z.groups) {
+      h += `<div class="cfr"><b>${CF15.GJA[g]}</b><span></span></div>`;
+      h += z.ev.filter((e) => CF15.GROUP[e[1]] === g).sort((a, b) => b[0] - a[0]).map((e) => `<div class="cfr"><span>&nbsp;${esc(c2Lab(e[1], e[2]))}</span><span class="num">${fmtP(e[0])}</span></div>`).join('');
+    }
+    tip.innerHTML = h;
+    place(r.a, r.b, null);
+  }
   function tipOz(r) {   // numbers only
     if (!r) { tip.hidden = true; return; }
     const z = r.z, B = S[state.tf], bull = z.dir > 0, P = (i) => fmtP(bull ? B.l[i] : B.h[i]);
@@ -4550,6 +4838,7 @@ var RX = (function () {
       + (ex ? `<div class="cff">${esc(ex)}</div>` : '');
     place(r.y - 10, r.y + 10, r.x);
   }
+  const hitC2 = (y) => { if (y == null) return null; let best = null, bd = Infinity; for (const r of c2Rects) { const d = y < r.a ? r.a - y : y > r.b ? y - r.b : 0; if (d <= 8 && d < bd) { bd = d; best = r; } } return best; };
   const hitCf = (y) => { if (y == null) return null; let best = null, bd = Infinity; for (const r of cfRects) { const d = y < r.a ? r.a - y : y > r.b ? y - r.b : 0; if (d <= 8 && d < bd) { bd = d; best = r; } } return best; };   // 8 px of slack for a finger
   const hitOz = (pt) => {   // 24 px round the mark, or anywhere on the bar between its high / low and the mark; checked before the bands
     if (!pt) return null;
@@ -4578,10 +4867,10 @@ var RX = (function () {
   function focEnter(kind, r) {
     const B = S[state.tf];
     foc = { kind, z: r.z, key: state.tf + '|' + B.c.length };
-    cfHover = ozHover = null;
+    cfHover = ozHover = c2Hover = null;
     hideOthers();
     focLow.hidden = false;
-    if (kind === 'cf') tipCf(r); else tipOz(r);
+    if (kind === 'cf') tipCf(r); else if (kind === 'c2') tipC2(r); else tipOz(r);
     layer.redraw(); layerLow.redraw(); layerCF.redraw();
     drawLowFocus();
   }
@@ -4597,6 +4886,8 @@ var RX = (function () {
     if (foc) { focExit(); return; }   // any tap while focused (the band, the mark or elsewhere) puts everything back
     const o = ozOn || solo ? hitOz(p.point) : null;
     if (o) { focEnter('oz', o); return; }
+    const q = c2On || solo ? hitC2(p.point.y) : null;
+    if (q) { focEnter('c2', q); return; }
     const r = cfOn || solo ? hitCf(p.point.y) : null;
     if (r) { focEnter('cf', r); return; }
     const d = hitDp(p.point);
@@ -4606,18 +4897,18 @@ var RX = (function () {
   const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   main.subscribeCrosshairMove((p) => {
     if (!canHover || foc) return;
-    const pt = p && p.point, o = pt && (ozOn || solo) ? hitOz(pt) : null, r = !o && pt && (cfOn || solo) ? hitCf(pt.y) : null;
-    const oz = o ? o.z : null, cz = r ? r.z : null;
-    if (!o && !r && pt) { const d = hitDp(pt); if (d) { tipDp(d); return; } if (dpTip) { dpTip = false; tip.hidden = true; } }
-    if (oz === ozHover && cz === cfHover) return;
-    ozHover = oz; cfHover = cz;
-    if (o) tipOz(o); else tipCf(r);
+    const pt = p && p.point, o = pt && (ozOn || solo) ? hitOz(pt) : null, q = !o && pt && (c2On || solo) ? hitC2(pt.y) : null, r = !o && !q && pt && (cfOn || solo) ? hitCf(pt.y) : null;
+    const oz = o ? o.z : null, cz = r ? r.z : null, qz = q ? q.z : null;
+    if (!o && !q && !r && pt) { const d = hitDp(pt); if (d) { tipDp(d); return; } if (dpTip) { dpTip = false; tip.hidden = true; } }
+    if (oz === ozHover && cz === cfHover && qz === c2Hover) return;
+    ozHover = oz; cfHover = cz; c2Hover = qz;
+    if (o) tipOz(o); else if (q) tipC2(q); else tipCf(r);
     layerCF.redraw();
   });
-  $('mainchart').addEventListener('mouseleave', () => { if (!foc && (cfHover || ozHover)) { cfHover = ozHover = null; tip.hidden = true; layerCF.redraw(); } });
-  for (const [id, get, set] of [['ind_cfZone', () => cfOn, (v) => { cfOn = v; lsSet(CF_LS, v); }], ['ind_oscZone', () => ozOn, (v) => { ozOn = v; lsSet(OZ_LS, v); }], ['ind_oscHid', () => ozHid, (v) => { ozHid = v; lsSet('mwlive.oscH1', v); }]]) {
+  $('mainchart').addEventListener('mouseleave', () => { if (!foc && (cfHover || ozHover || c2Hover)) { cfHover = ozHover = c2Hover = null; tip.hidden = true; layerCF.redraw(); } });
+  for (const [id, get, set] of [['ind_cf15', () => c2On, (v) => { c2On = v; lsSet('mwlive.cf15', v); }], ['ind_cfZone', () => cfOn, (v) => { cfOn = v; lsSet(CF_LS, v); }], ['ind_oscZone', () => ozOn, (v) => { ozOn = v; lsSet(OZ_LS, v); }], ['ind_oscHid', () => ozHid, (v) => { ozHid = v; lsSet('mwlive.oscH1', v); }]]) {
     $(id).checked = get();
-    $(id).addEventListener('change', (e) => { focExit(); set(e.target.checked); cfHover = ozHover = null; tip.hidden = true; layerCF.redraw(); });
+    $(id).addEventListener('change', (e) => { focExit(); set(e.target.checked); cfHover = ozHover = c2Hover = null; tip.hidden = true; layerCF.redraw(); });
   }
   // the 重なり button: only the two overlap layers (whatever their switches say); again: every layer and switch exactly as before. Nothing saved changes.
   function setSolo(v) {
@@ -4710,7 +5001,7 @@ var RX = (function () {
     }).catch(() => { /* no snapshot beside the page */ });
   }
   dpLoad(); setInterval(dpLoad, 15 * 60 * 1000);
-  window.__mwCF = { get solo() { return solo; }, setSolo, dpoc: () => DPOC, setDpoc: (x) => { DPOC = x; cfKey = ''; layerCF.redraw(); layerDP.redraw(); }, dpNaked: (tf) => dpocNaked(S[tf || state.tf]), dpRects: () => dpRects, zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
+  window.__mwCF = { get solo() { return solo; }, setSolo, c2: () => c2Data(), c2Rects: () => c2Rects, dpoc: () => DPOC, setDpoc: (x) => { DPOC = x; cfKey = ''; layerCF.redraw(); layerDP.redraw(); }, dpNaked: (tf) => dpocNaked(S[tf || state.tf]), dpRects: () => dpRects, zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
     osc: (tf, nc) => { const B = S[tf || state.tf]; return ozCalc(B, nc == null ? B.c.length : nc); }, ozHindsight, oz: () => ozData(), get foc() { return foc; },
     focState: () => ({ on: FOC.on, ser: [...FOC.ser].map((s) => s.options().visible), pls: [...FOC.pls].map((pl) => { const o = pl.options(); return [o.lineVisible, o.axisLabelVisible]; }), mk: candles.markers().length }) };
 
