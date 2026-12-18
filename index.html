@@ -277,6 +277,13 @@ body.tv-ind #tvback { display: block; }
 
   <details class="indbox" id="indbox">
     <summary><b>指標と表示</b> <span class="muted" id="indsumTxt"></span></summary>
+    <div class="indrow" id="indrowCF">
+      <span class="muted rxhead">重なり(オシレーター・コンフルエンス)</span>
+      <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA の 5 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり(構造・フィボ・POC・VWAP・SMA)</label>
+      <label class="chk" title="RSI・MFI・MACD・CVD のダイバージェンスが 3 本以内に 2 種以上そろった所(正規 ▲▼ と隠れ △▽ は別に数える)。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> ダイバージェンスの重なり(オシレーター RSI・MFI・MACD・CVD)</label>
+      <label class="chk" title="指標の重なりに、隠れダイバージェンス(価格は高い安値・指標は低い安値 = 続きの形。弱気はその逆)の重なりも出す。中抜きの △ / ▽。正規とは混ぜずに別に数えます"><input type="checkbox" id="ind_oscHid"> 隠れダイバージェンスも出す</label>
+      <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない</span>
+    </div>
     <div class="indrow optrow" id="optsMW">
     <label class="chk" title="WaveTrend(10, 21)が ±53 の外で交差した足。彼の旗(非公開)の近似。既定はオフ"><input type="checkbox" id="optFlags"> 旗(再現)</label>
     <label class="chk" title="1h・4h・1D は EMA50 と EMA200、1W は SMA20 と EMA21"><input type="checkbox" id="optMA"> 平均線</label>
@@ -286,13 +293,6 @@ body.tv-ind #tvback { display: block; }
     <div class="indhead"><span class="muted" id="indnote"></span>
       <button type="button" class="chipbtn" id="btnPreset">既定に戻す</button>
       <button type="button" class="chipbtn" id="btnIndOff">すべて消す</button></div>
-    <div class="indrow" id="indrowCF">
-      <span class="muted rxhead">重なり(オシレーター・コンフルエンス)</span>
-      <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA の 5 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり(構造・フィボ・POC・VWAP・SMA)</label>
-      <label class="chk" title="RSI・MFI・MACD・CVD のダイバージェンスが 3 本以内に 2 種以上そろった所(正規 ▲▼ と隠れ △▽ は別に数える)。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> ダイバージェンスの重なり(オシレーター RSI・MFI・MACD・CVD)</label>
-      <label class="chk" title="指標の重なりに、隠れダイバージェンス(価格は高い安値・指標は低い安値 = 続きの形。弱気はその逆)の重なりも出す。中抜きの △ / ▽。正規とは混ぜずに別に数えます"><input type="checkbox" id="ind_oscHid"> 隠れダイバージェンスも出す</label>
-      <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない</span>
-    </div>
     <div class="indrow" id="indrowMW">
       <label class="chk" title="TradingView 標準の定義(9・26・52、雲は 25 本先)"><input type="checkbox" id="ind_ichi"> 一目均衡表</label>
       <label class="chk" title="週足の 20 SMA と 21 EMA(下の時間軸では確定済みの週足の値)"><input type="checkbox" id="ind_bmsb"> ブルマーケットサポートバンド</label>
