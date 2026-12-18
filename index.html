@@ -4681,6 +4681,7 @@ var RX = (function () {
   function filter() {
     var q = $('tvindq').value.trim().toLowerCase();
     box.querySelectorAll('label.chk').forEach(function (l) { l.style.display = !q || l.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+    var cf = $('indrowCF'); if (cf) { var any = [].some.call(cf.querySelectorAll('label.chk'), function (l) { return l.style.display !== 'none'; }); cf.querySelectorAll('.rxhead, .cfnote').forEach(function (e) { e.style.display = any ? '' : 'none'; }); }
   }
   $('tvindq').addEventListener('input', filter);
   $('tvclear').addEventListener('click', function () {
