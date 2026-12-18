@@ -62,11 +62,15 @@ details.indbox > summary .muted { font-size: 13px; }
 .indhead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 2px; font-size: 13px; }
 .indrow { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .cfnote { font-size: 12px; align-self: center; }
-.cftip { position: absolute; z-index: 30; min-width: 200px; max-width: 300px; padding: 8px 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
+.cftip { position: absolute; z-index: 30; min-width: 200px; max-width: 320px; padding: 8px 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
 .cftip .cfh { display: flex; justify-content: space-between; gap: 12px; }
 .cftip .cfh span { color: var(--muted); }
 .cftip .cff { color: var(--muted); margin: 2px 0 4px; }
 .cftip .cfr { display: grid; grid-template-columns: 4.2em 1fr auto; gap: 8px; }
+.cftip .ozr { margin: 4px 0; }
+.foclow { position: absolute; inset: 0; z-index: 35; background: var(--bg); cursor: pointer; }
+.foclow canvas { position: absolute; inset: 0; }
+.foclow .focmsg { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; color: var(--muted); font-size: 12px; }
 .cftip .cfn { color: var(--muted); font-size: 11px; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
 .refbtn { font: inherit; font-size: 14px; line-height: 1; color: var(--muted); background: transparent; border: 0; border-radius: 6px; width: 26px; height: 26px; padding: 0; margin-left: 4px; cursor: pointer; vertical-align: middle; }
 .refbtn:hover { color: var(--ink); }
@@ -334,6 +338,7 @@ body.tv-ind #tvback { display: block; }
     </div>
     <div class="indrow" id="indrowCF">
       <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA の 5 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり</label>
+      <label class="chk" title="RSI・MFI・MACD・CVD の正規ダイバージェンスが 3 本以内に 2 種以上そろった所。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> 指標の重なり</label>
       <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない</span>
     </div>
     <div class="indrow" id="indrowRX" hidden>
@@ -2463,6 +2468,32 @@ var RX = (function () {
   }
   const main = LightweightCharts.createChart($('mainchart'), chartOptions());
   const low = LightweightCharts.createChart($('wtchart'), chartOptions());
+  /* Focus mode (線の重なり / 指標の重なり): every series, price line and marker of the main chart is registered here so that a tap on a band or an
+     oscillator overlap can hide all of it and then put every one back exactly as it was (changes made by the app meanwhile are kept, not lost). */
+  const FOC = { on: false, ser: new Set(), pls: new Set() };
+  const focHidePL = (pl) => { const o = pl.options(); pl.__st = { lineVisible: o.lineVisible, axisLabelVisible: o.axisLabelVisible }; pl.__ap({ lineVisible: false, axisLabelVisible: false }); };
+  function focSer(s, keep) {
+    const cp = s.createPriceLine.bind(s), rp = s.removePriceLine.bind(s), sm = s.setMarkers.bind(s);
+    s.createPriceLine = (o) => {
+      const pl = cp(o), ap = pl.applyOptions.bind(pl);
+      pl.__ap = ap; pl.__st = null;
+      pl.applyOptions = (x) => { if (FOC.on && pl.__st && x) { x = Object.assign({}, x); for (const k of ['lineVisible', 'axisLabelVisible']) if (k in x) { pl.__st[k] = x[k]; delete x[k]; } } ap(x); };
+      FOC.pls.add(pl); if (FOC.on) focHidePL(pl);
+      return pl;
+    };
+    s.removePriceLine = (pl) => { FOC.pls.delete(pl); rp(pl); };
+    s.__sm = sm; s.__mk = [];
+    s.setMarkers = (m) => { s.__mk = m; if (!FOC.on) sm(m); };
+    if (keep) return s;
+    const ap = s.applyOptions.bind(s);
+    s.__ap = ap;
+    s.applyOptions = (x) => { if (FOC.on && x && 'visible' in x) { x = Object.assign({}, x); s.__vis = x.visible; delete x.visible; } ap(x); };
+    FOC.ser.add(s);
+    if (FOC.on) { s.__vis = s.options().visible; ap({ visible: false }); }
+    return s;
+  }
+  for (const f of ['addLineSeries', 'addHistogramSeries', 'addAreaSeries', 'addBaselineSeries', 'addBarSeries']) { const o = main[f].bind(main); main[f] = (opt) => focSer(o(opt)); }
+  { const rs = main.removeSeries.bind(main); main.removeSeries = (s) => { FOC.ser.delete(s); rs(s); }; }
   let fitRecent = true;
   const FIT_N = 80;
   const candles = main.addCandlestickSeries({ borderVisible: false, autoscaleInfoProvider: (base) => {
@@ -2523,8 +2554,8 @@ var RX = (function () {
       const me = this;
       this.fnB = null; this.fnT = null;
       this._pv = [
-        { zOrder: () => 'bottom', renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace((s) => me.fnB && me.fnB(s.context, s.mediaSize)) }) },
-        { zOrder: () => 'top', renderer: () => ({ draw: (t) => t.useMediaCoordinateSpace((s) => me.fnT && me.fnT(s.context, s.mediaSize)) }) },
+        { zOrder: () => 'bottom', renderer: () => ({ draw: (t) => { if (FOC.on && !me.foc) return; t.useMediaCoordinateSpace((s) => me.fnB && me.fnB(s.context, s.mediaSize)); } }) },   // focus mode: only the focus layer draws
+        { zOrder: () => 'top', renderer: () => ({ draw: (t) => { if (FOC.on && !me.foc) return; t.useMediaCoordinateSpace((s) => me.fnT && me.fnT(s.context, s.mediaSize)); } }) },
       ];
     }
     attached(p) { this.req = p.requestUpdate; }
@@ -4107,10 +4138,14 @@ var RX = (function () {
      volume = POC / VAH / VAL from the capitulation low (RX.bh.capitulationVP); VWAP = anchored from the low / high wick (RX.bh.wickAnchor);
      SMA 20 / 50 / 100 / 200 of the close. Only lines inside [0.97 x low, 1.03 x high] of the last 120 bars.
      Bands: width w = ln(1 + 0.5 ATR14 / price) in log price; take the window [u_i, u_i + w] (starting at a line) with the most distinct kinds,
-     ties -> narrower span, centre nearer the price, lower; remove its lines and repeat until fewer than 2 kinds. Order-free; bands share no line. */
-  const CF_LS = 'mwlive.cf1', CF_FAM = { s: '構造', f: 'フィボ', v: '出来高', w: 'VWAP', m: 'SMA' };
-  let cfOn = true;
-  try { const v = localStorage.getItem(CF_LS); if (v != null) cfOn = v === '1'; } catch (e) { /* storage may be off */ }
+     ties -> narrower span, centre nearer the price, lower; remove its lines and repeat until fewer than 2 kinds. Order-free; bands share no line.
+     Tap a band: focus = every other drawing hidden, only the lines inside the band drawn in their own shape (SMA curve, AVWAP from its anchor, the
+     Fib swing and its ratio, POC / VA from the VP start, swing points). Tap again, outside, or Esc: everything back as it was. */
+  const CF_LS = 'mwlive.cf1', OZ_LS = 'mwlive.osc1', CF_FAM = { s: '構造', f: 'フィボ', v: '出来高', w: 'VWAP', m: 'SMA' };
+  const NOTE_ED = '重なりは描き方の一致で、勝ちやすさは検定していない';
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v === '1'; } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { /* storage may be off */ } };
+  let cfOn = lsGet(CF_LS, true), ozOn = lsGet(OZ_LS, true);
   function cfZones(B) {
     const n = B.c.length, VIS = 120, K = 5, h = B.h, l = B.l, c = B.c;
     if (n < 30) return null;
@@ -4121,21 +4156,21 @@ var RX = (function () {
     let lo = Infinity, hi = -Infinity;
     for (let i = Math.max(0, n - VIS); i < n; i++) { lo = Math.min(lo, l[i]); hi = Math.max(hi, h[i]); }
     const ylo = lo * 0.97, yhi = hi * 1.03, items = [];
-    const add = (p, fa, lab) => { if (p != null && isFinite(p) && p >= ylo && p <= yhi) items.push([p, fa, lab]); };
+    const add = (p, fa, lab, ref) => { if (p != null && isFinite(p) && p >= ylo && p <= yhi) items.push([p, fa, lab, ref]); };
     for (let i = Math.max(K, n - VIS); i < n - K; i++) {
       let isH = true, isL = true;
       for (let j = i - K; j <= i + K; j++) { if (h[i] < h[j]) isH = false; if (l[i] > l[j]) isL = false; }
-      if (isH) add(h[i], 's', 'スイング高値');
-      if (isL) add(l[i], 's', 'スイング安値');
+      if (isH) add(h[i], 's', 'スイング高値', { i, hi: true });
+      if (isL) add(l[i], 's', 'スイング安値', { i, hi: false });
     }
     const sw = RX.bh.impulse(h, l);
-    if (sw) for (const r of [0.382, 0.5, 0.618, 0.65, 0.786]) add(sw.p1 - (sw.p1 - sw.p0) * r, 'f', 'フィボ ' + r);
+    if (sw) for (const r of [0.382, 0.5, 0.618, 0.65, 0.786]) add(sw.p1 - (sw.p1 - sw.p0) * r, 'f', 'フィボ ' + r, { sw, r });
     const vp = RX.bh.capitulationVP(B);
-    if (vp) { add(vp.poc, 'v', 'POC'); add(vp.vah, 'v', 'VAH'); add(vp.val, 'v', 'VAL'); }
-    for (const [side, lab] of [['low', 'AVWAP 安値から'], ['high', 'AVWAP 高値から']]) { const x = RX.bh.wickAnchor(B, side); if (x) { const k = RX.lastIdx(x.line); if (k >= 0) add(x.line[k], 'w', lab); } }
-    for (const k of [20, 50, 100, 200]) if (n >= k) { let s = 0; for (let i = n - k; i < n; i++) s += c[i]; add(s / k, 'm', 'SMA' + k); }
+    if (vp) { add(vp.poc, 'v', 'POC', { vp }); add(vp.vah, 'v', 'VAH', { vp }); add(vp.val, 'v', 'VAL', { vp }); }
+    for (const [side, lab] of [['low', 'AVWAP 安値から'], ['high', 'AVWAP 高値から']]) { const x = RX.bh.wickAnchor(B, side); if (x) { const k = RX.lastIdx(x.line); if (k >= 0) add(x.line[k], 'w', lab, { line: x.line, i0: x.i0, side }); } }
+    for (const k of [20, 50, 100, 200]) if (n >= k) { let s = 0; for (let i = n - k; i < n; i++) s += c[i]; add(s / k, 'm', 'SMA' + k, { k }); }
     const w = Math.log(1 + tol / px), lpx = Math.log(px);
-    let pts = items.map(([p, fa, lab]) => ({ u: Math.log(p), p, fa, lab })).sort((a, b) => a.u - b.u || (a.fa < b.fa ? -1 : a.fa > b.fa ? 1 : 0) || (a.lab < b.lab ? -1 : a.lab > b.lab ? 1 : 0));
+    let pts = items.map(([p, fa, lab, ref]) => ({ u: Math.log(p), p, fa, lab, ref })).sort((a, b) => a.u - b.u || (a.fa < b.fa ? -1 : a.fa > b.fa ? 1 : 0) || (a.lab < b.lab ? -1 : a.lab > b.lab ? 1 : 0));
     const zones = [];
     for (;;) {
       let best = null;
@@ -4161,7 +4196,7 @@ var RX = (function () {
     const B = S && S[state.tf];
     if (!ready || !B || !B.c.length) return null;
     const n = B.c.length, key = state.tf + '|' + n + '|' + B.t[n - 1];
-    if (key !== cfKey || (B.c[n - 1] !== cfCache.px && Date.now() - cfAt > 2000)) { cfKey = key; cfAt = Date.now(); try { cfCache = cfZones(B); } catch (e) { cfCache = null; } }   // a moving close: at most every 2 s
+    if (key !== cfKey || (cfCache && B.c[n - 1] !== cfCache.px && Date.now() - cfAt > 2000)) { cfKey = key; cfAt = Date.now(); try { cfCache = cfZones(B); } catch (e) { cfCache = null; } }   // a moving close: at most every 2 s
     return cfCache;
   }
   // shown: the 2 nearest bands above and below the price, and any band that contains it
@@ -4171,65 +4206,338 @@ var RX = (function () {
     const up = Z.filter((z) => z.lo > px).sort((a, b) => a.lo - b.lo).slice(0, 2), dn = Z.filter((z) => z.hi < px).sort((a, b) => b.hi - a.hi).slice(0, 2);
     return inZ.concat(up, dn).sort((a, b) => a.lo - b.lo);
   }
-  let cfRects = [], cfPin = null, cfHover = null;
+
+  // ---------------------------------------------------------------- oscillator overlap ("指標の重なり")
+  /* Regular divergences (BH.divergences: oscillator pivots 5 bars each side, 5..60 bars apart; hidden ones not counted) of RSI 14, MFI 14,
+     the MACD line (12, 26) and CVD (taker buy - sell, cumulative), on CLOSED bars only (the forming bar never counts).
+     A divergence is known at its confirm bar k + 5 (k = the second pivot). Per direction, in confirm order: the divergences known so far and not
+     yet used form a pool; take the window [k_i, k_i + 3] (3 bars, starting at a divergence) with the most distinct indicators, ties -> narrower
+     span, newer; remove its divergences and repeat while it has 2 or more indicators. An overlap is fixed at the bar where it is taken
+     (= its last k + 5) and never changes afterwards (no repainting). Overbought / oversold at the last k is a note, not counted. */
+  const OZ_IND = [['rsi', 'RSI'], ['mfi', 'MFI'], ['macd', 'MACD'], ['cvd', 'CVD']], OZ_NAME = Object.fromEntries(OZ_IND);
+  function ozCalc(B, nc) {
+    if (nc < 40) return null;
+    const cut = (a) => Array.prototype.slice.call(a, 0, nc);
+    const h = cut(B.h), l = cut(B.l), c = cut(B.c), v = cut(B.v), tb = Array.isArray(B.tb) && B.tb.length === B.t.length ? cut(B.tb) : null;
+    const ser = { rsi: MW.rsi(c, 14), mfi: BH.mfi(h, l, c, v, 14), macd: BH.macd(c).line, cvd: tb ? BH.cvd(v, tb) : null };
+    const div = {}, ev = [];
+    for (const [id] of OZ_IND) {
+      div[id] = ser[id] ? BH.divergences(ser[id], h, l).filter((d) => d[4] === 1 || d[4] === -1) : [];
+      for (const d of div[id]) ev.push({ ind: id, j: d[0], k: d[1], oj: d[2], ok: d[3], dir: d[4], conf: d[1] + 5 });
+    }
+    ev.sort((a, b) => a.conf - b.conf || OZ_IND.findIndex((x) => x[0] === a.ind) - OZ_IND.findIndex((x) => x[0] === b.ind));
+    const zones = [], pool = { 1: [], '-1': [] };
+    const take = (P, t, dir) => {
+      for (;;) {
+        let best = null;
+        for (const a of P) {
+          const m = P.filter((x) => x.k >= a.k && x.k <= a.k + 3), inds = [...new Set(m.map((x) => x.ind))];
+          const span = Math.max(...m.map((x) => x.k)) - a.k, last = Math.max(...m.map((x) => x.k));
+          const key = [-inds.length, span, -last];
+          let lt = !best;
+          if (best) for (let q = 0; q < 3; q++) { if (key[q] < best.key[q]) { lt = true; break; } if (key[q] > best.key[q]) break; }
+          if (lt) best = { key, m, inds };
+        }
+        if (!best || best.inds.length < 2) return;
+        const kL = Math.max(...best.m.map((x) => x.k));
+        zones.push({ dir, k: kL, conf: t, n: best.inds.length, inds: OZ_IND.map((x) => x[0]).filter((id) => best.inds.includes(id)), members: best.m.slice().sort((a, b) => a.k - b.k) });
+        for (const x of best.m) P.splice(P.indexOf(x), 1);
+      }
+    };
+    for (let e = 0; e < ev.length;) {
+      const t = ev[e].conf;
+      for (; e < ev.length && ev[e].conf === t; e++) pool[ev[e].dir].push(ev[e]);
+      for (const dir of [1, -1]) {
+        const P = pool[dir];
+        for (let q = P.length - 1; q >= 0; q--) if (P[q].k < t - 5 - 3) P.splice(q, 1);   // too old to share a 3-bar window with anything new
+        take(P, t, dir);
+      }
+    }
+    for (const z of zones) {
+      const k = z.k, r = ser.rsi[k], f = ser.mfi[k], notes = [];
+      if (r <= 30) notes.push(`RSI ${r.toFixed(1)} 売られすぎ`); else if (r >= 70) notes.push(`RSI ${r.toFixed(1)} 買われすぎ`);
+      if (f <= 20) notes.push(`MFI ${f.toFixed(1)} 売られすぎ`); else if (f >= 80) notes.push(`MFI ${f.toFixed(1)} 買われすぎ`);
+      z.notes = notes;
+    }
+    return { nc, ser, div, zones };
+  }
+  // the spec's whole-history greedy (for checking: it may differ from the no-repaint version only where a later divergence falls into a fixed window)
+  function ozHindsight(R) {
+    const out = [];
+    for (const dir of [1, -1]) {
+      let P = [];
+      for (const [id] of OZ_IND) for (const d of R.div[id]) if (d[4] === dir) P.push({ ind: id, k: d[1] });
+      for (;;) {
+        let best = null;
+        for (const a of P) {
+          const m = P.filter((x) => x.k >= a.k && x.k <= a.k + 3), inds = [...new Set(m.map((x) => x.ind))], last = Math.max(...m.map((x) => x.k));
+          const key = [-inds.length, last - a.k, -last];
+          let lt = !best;
+          if (best) for (let q = 0; q < 3; q++) { if (key[q] < best.key[q]) { lt = true; break; } if (key[q] > best.key[q]) break; }
+          if (lt) best = { key, m, inds, last };
+        }
+        if (!best || best.inds.length < 2) break;
+        out.push({ dir, k: best.last, inds: OZ_IND.map((x) => x[0]).filter((id) => best.inds.includes(id)) });
+        P = P.filter((x) => !best.m.includes(x));
+      }
+    }
+    return out.sort((a, b) => a.k - b.k || b.dir - a.dir);
+  }
+  const nowSec = () => (mode === 'snapshot' && snapInfo ? snapInfo.asof : Date.now() / 1000);
+  let ozCache = null, ozKey = '';
+  function ozData() {
+    const B = S && S[state.tf];
+    if (!ready || !B || !B.c.length) return null;
+    const n = B.c.length, nc = B.t[n - 1] + TFSEC[state.tf] > nowSec() ? n - 1 : n, key = state.tf + '|' + nc + '|' + B.t[nc - 1];   // the forming bar is left out
+    if (key !== ozKey) { ozKey = key; try { ozCache = ozCalc(B, nc); } catch (e) { ozCache = null; } }
+    return ozCache;
+  }
+  const ozShown = (R) => (R ? R.zones.filter((z) => z.k >= S[state.tf].c.length - 120) : []);
+
+  // ---------------------------------------------------------------- drawing, taps, focus
+  let cfRects = [], ozRects = [], cfHover = null, ozHover = null, foc = null;   // foc = { kind: 'cf' | 'oz', z, key }
   const layerCF = new IndLayer();
+  layerCF.foc = true;   // still drawn in focus mode
   candles.attachPrimitive(layerCF);
+  focSer(candles, true);
+  const WH = (a) => `rgba(255,255,255,${a})`;
   layerCF.fnB = (ctx, sz) => {
     cfRects = [];
-    if (!cfOn) return;
+    if (foc && foc.kind === 'oz') return;
+    if (!cfOn && !(foc && foc.kind === 'cf')) return;
     const D = cfData();
-    for (const z of cfShown(D)) {
+    for (const z of foc ? [foc.z] : cfShown(D)) {
       const y1 = Y(z.hi), y2 = Y(z.lo);
       if (y1 == null || y2 == null) continue;
       let a = Math.min(y1, y2), b = Math.max(y1, y2);
       if (b - a < 3) { const m = (a + b) / 2; a = m - 1.5; b = m + 1.5; }   // a band narrower than 3 px still shows
-      const sel = z === cfPin || z === cfHover;
-      ctx.fillStyle = `rgba(255,255,255,${(z.n >= 3 ? 0.16 : 0.08) + (sel ? 0.08 : 0)})`;
+      ctx.fillStyle = WH((z.n >= 3 ? 0.16 : 0.08) + (foc || z === cfHover ? 0.08 : 0));
       ctx.fillRect(0, a, sz.width, b - a);
-      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(z.n), sz.width - 6, (a + b) / 2);
+      if (!foc) { ctx.fillStyle = WH(0.55); ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(z.n), sz.width - 6, (a + b) / 2); }
       cfRects.push({ z, a, b });
     }
   };
-  const cfTip = document.createElement('div');
-  cfTip.className = 'cftip'; cfTip.hidden = true; cfTip.setAttribute('role', 'tooltip');
-  $('mainchart').parentElement.appendChild(cfTip);
-  const cfHit = (y) => { if (y == null) return null; let best = null, bd = Infinity; for (const r of cfRects) { const d = y < r.a ? r.a - y : y > r.b ? y - r.b : 0; if (d <= 8 && d < bd) { bd = d; best = r; } } return best; };   // 8 px of slack for a finger
-  function cfShow(r) {
-    if (!r) { cfTip.hidden = true; return; }
+  const Xc = (i) => main.timeScale().logicalToCoordinate(i);
+  // right-end labels that do not overlap
+  function rightLabels(ctx, sz, L) {
+    L = L.filter((x) => x.y != null && isFinite(x.y)).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < L.length; i++) if (L[i].y - L[i - 1].y < 13) L[i].y = L[i - 1].y + 13;
+    ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (const x of L) { const w = ctx.measureText(x.t).width; ctx.fillStyle = 'rgba(19,23,34,0.85)'; ctx.fillRect(sz.width - w - 10, x.y - 7, w + 8, 14); ctx.fillStyle = x.c || WH(0.85); ctx.fillText(x.t, sz.width - 6, x.y); }
+  }
+  function drawCfFocus(ctx, sz) {
+    const B = S[state.tf], n = B.c.length, z = foc.z, L = [];
+    const hline = (p, i0, style, alpha, w) => { const y = Y(p), x0 = i0 == null ? 0 : Xc(i0); if (y == null) return; ctx.strokeStyle = WH(alpha); ctx.lineWidth = w || 1; ctx.setLineDash(style); ctx.beginPath(); ctx.moveTo(x0 == null ? 0 : Math.max(0, x0), y); ctx.lineTo(sz.width, y); ctx.stroke(); ctx.setLineDash([]); };
+    const curve = (arr, from, style, alpha, w) => { ctx.strokeStyle = WH(alpha); ctx.lineWidth = w; ctx.setLineDash(style); ctx.beginPath(); let on = false; for (let i = from; i < n; i++) { const v = arr[i], x = Xc(i), y = v == null || isNaN(v) ? null : Y(v); if (x == null || y == null) { on = false; continue; } if (on) ctx.lineTo(x, y); else ctx.moveTo(x, y); on = true; } ctx.stroke(); ctx.setLineDash([]); };
+    const dot = (i, p, r, fill) => { const x = Xc(i), y = Y(p); if (x == null || y == null) return; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); if (fill) { ctx.fillStyle = WH(0.9); ctx.fill(); } else { ctx.strokeStyle = WH(0.9); ctx.lineWidth = 1.5; ctx.stroke(); } };
+    const vpDone = new Set();
+    for (const m of z.members) {
+      const R = m.ref || {}, tag = m.lab.replace(/^フィボ /, 'フィボ ');
+      if (m.fa === 'm') {   // SMA curve over the whole series
+        const k = R.k, arr = new Float64Array(n).fill(NaN); let s = 0;
+        for (let i = 0; i < n; i++) { s += B.c[i]; if (i >= k) s -= B.c[i - k]; if (i >= k - 1) arr[i] = s / k; }
+        curve(arr, k - 1, [], 0.85, 1.5);
+      } else if (m.fa === 'w') {   // anchored VWAP from its anchor bar
+        curve(R.line, R.i0, [6, 4], 0.85, 1.5);
+        dot(R.i0, R.side === 'high' ? B.h[R.i0] : B.l[R.i0], 3.5, false);
+      } else if (m.fa === 'f') {   // the swing (thin) and only this ratio, from the swing start
+        const x0 = Xc(R.sw.i0), y0 = Y(R.sw.p0), x1 = Xc(R.sw.i1), y1 = Y(R.sw.p1);
+        if (x0 != null && x1 != null && y0 != null && y1 != null) { ctx.strokeStyle = WH(0.45); ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); ctx.setLineDash([]); }
+        dot(R.sw.i0, R.sw.p0, 2.5, true); dot(R.sw.i1, R.sw.p1, 2.5, true);
+        hline(m.p, R.sw.i0, [2, 3], 0.85, 1.25);
+      } else if (m.fa === 'v') {   // POC / VA from the VP start, with the profile drawn faintly on the left
+        hline(m.p, R.vp.i0, [10, 4], 0.85, 1.25);
+        if (!vpDone.has(R.vp) && R.vp.P && R.vp.P.tot) {
+          vpDone.add(R.vp);
+          const P = R.vp.P, mx = P.max || Math.max(...P.tot), W = sz.width * 0.18;
+          for (let r = 0; r < P.tot.length; r++) { const ya = Y(P.pmin + (r + 1) * P.step), yb = Y(P.pmin + r * P.step); if (ya == null || yb == null) continue; ctx.fillStyle = WH(r >= P.vaLo && r <= P.vaHi ? 0.10 : 0.05); ctx.fillRect(0, Math.min(ya, yb) + 0.5, W * P.tot[r] / mx, Math.max(1, Math.abs(yb - ya) - 1)); }
+        }
+      } else if (m.fa === 's') {   // swing point and its level to the right
+        dot(R.i, m.p, 3.5, false);
+        hline(m.p, R.i, [], 0.55, 1);
+      }
+      L.push({ y: Y(m.p), t: `${tag} ${fmtP(m.p)}` });
+    }
+    rightLabels(ctx, sz, L);
+  }
+  function drawOzMarks(ctx, sz) {
+    ozRects = [];
+    const R = ozData();
+    if (!R) return;
+    const B = S[state.tf], up = css('--up'), dn = css('--down');
+    ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';
+    for (const z of foc ? [foc.z] : ozShown(R)) {
+      const x = Xc(z.k), py = Y(z.dir > 0 ? B.l[z.k] : B.h[z.k]);
+      if (x == null || py == null || x < -20 || x > sz.width + 20) continue;
+      const y = z.dir > 0 ? py + 11 : py - 11, t = (z.dir > 0 ? '▲' : '▼') + z.n;
+      ctx.globalAlpha = z.n >= 3 || foc || z === ozHover ? 1 : 0.55;
+      ctx.fillStyle = z.dir > 0 ? up : dn; ctx.textBaseline = z.dir > 0 ? 'top' : 'bottom';
+      ctx.fillText(t, x, y + (z.dir > 0 ? -5 : 5));
+      ctx.globalAlpha = 1;
+      ozRects.push({ z, x, y: z.dir > 0 ? y + 2 : y - 2 });
+    }
+  }
+  function drawOzFocus(ctx) {
+    const B = S[state.tf], z = foc.z, col = css(z.dir > 0 ? '--up' : '--down');
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5; ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const G = new Map();   // divergences on the same two price pivots share one line and one label
+    for (const m of z.members) { const key = m.j + '|' + m.k; if (!G.has(key)) G.set(key, { j: m.j, k: m.k, names: [] }); G.get(key).names.push(OZ_NAME[m.ind]); }
+    let q = 0;
+    for (const g of G.values()) {   // the price pivots of each divergence
+      const pj = z.dir > 0 ? B.l[g.j] : B.h[g.j], pk = z.dir > 0 ? B.l[g.k] : B.h[g.k], x0 = Xc(g.j), x1 = Xc(g.k), y0 = Y(pj), y1 = Y(pk);
+      if (x0 == null || x1 == null || y0 == null || y1 == null) continue;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      for (const [x, y] of [[x0, y0], [x1, y1]]) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill(); }
+      ctx.textAlign = 'right';
+      ctx.fillText(g.names.join('・'), x0 - 6, y0 + (z.dir > 0 ? 1 : -1) * 13 * q++);   // at the first pivot, clear of the mark at the second
+    }
+  }
+  layerCF.fnT = (ctx, sz) => {
+    if (foc) {
+      const B = S && S[state.tf];
+      if (!B || foc.key !== state.tf + '|' + B.c.length) { setTimeout(() => focExit(), 0); return; }   // a new bar or another timeframe ends the focus
+      if (foc.kind === 'cf') drawCfFocus(ctx, sz); else { drawOzFocus(ctx); drawOzMarks(ctx, sz); }
+      drawLowFocus();
+      return;
+    }
+    if (ozOn) drawOzMarks(ctx, sz); else ozRects = [];
+  };
+
+  // the lower pane in focus: covered; for an oscillator overlap, only its indicators, stacked, with the two pivots joined
+  const lowBox = $('wtchart').parentElement, focLow = document.createElement('div');
+  focLow.className = 'foclow'; focLow.hidden = true;
+  focLow.innerHTML = '<canvas></canvas><div class="focmsg"></div>';
+  lowBox.appendChild(focLow);
+  const focCv = focLow.querySelector('canvas'), focMsg = focLow.querySelector('.focmsg');
+  focLow.addEventListener('click', () => focExit());
+  function drawLowFocus() {
+    if (!foc) return;
+    const W = focLow.clientWidth, H = focLow.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (focCv.width !== Math.round(W * dpr) || focCv.height !== Math.round(H * dpr)) { focCv.width = Math.round(W * dpr); focCv.height = Math.round(H * dpr); focCv.style.width = W + 'px'; focCv.style.height = H + 'px'; }
+    const ctx = focCv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    if (foc.kind === 'cf') { focMsg.textContent = '帯の根拠の線だけを表示中 · タップで元に戻る'; return; }
+    focMsg.textContent = '';
+    const R = ozData(), z = foc.z, col = css(z.dir > 0 ? '--up' : '--down');
+    if (!R) return;
+    const ts = main.timeScale(), vr = ts.getVisibleLogicalRange(), n = R.nc;
+    if (!vr) return;
+    const i0 = Math.max(0, Math.floor(vr.from)), i1 = Math.min(n - 1, Math.ceil(vr.to)), inds = z.inds, ph = (H - 8) / inds.length;
+    const plotW = $('mainchart').clientWidth - main.priceScale('right').width();
+    inds.forEach((id, q) => {
+      const a = R.ser[id], top = 4 + q * ph, bot = top + ph - 6;
+      let mn = Infinity, mx = -Infinity;
+      for (let i = i0; i <= i1; i++) if (!isNaN(a[i])) { mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); }
+      if (!(mx > mn)) return;
+      const pad = (mx - mn) * 0.08; mn -= pad; mx += pad;
+      const yv = (v) => bot - (v - mn) / (mx - mn) * (bot - top);
+      if (q > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, top - 3); ctx.lineTo(W, top - 3); ctx.stroke(); }
+      const lv = id === 'rsi' ? [30, 70] : id === 'mfi' ? [20, 80] : id === 'macd' ? [0] : [];
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      for (const v of lv) if (v > mn && v < mx) { ctx.beginPath(); ctx.moveTo(0, yv(v)); ctx.lineTo(plotW, yv(v)); ctx.stroke(); }
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.25; ctx.beginPath();
+      let on = false;
+      for (let i = i0; i <= i1; i++) { const x = ts.logicalToCoordinate(i); if (x == null || isNaN(a[i])) { on = false; continue; } if (on) ctx.lineTo(x, yv(a[i])); else ctx.moveTo(x, yv(a[i])); on = true; }
+      ctx.stroke();
+      for (const m of z.members.filter((x) => x.ind === id)) {
+        const x0 = ts.logicalToCoordinate(m.j), x1 = ts.logicalToCoordinate(m.k);
+        if (x0 == null || x1 == null) continue;
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.75;
+        ctx.beginPath(); ctx.moveTo(x0, yv(m.oj)); ctx.lineTo(x1, yv(m.ok)); ctx.stroke();
+        for (const [x, v] of [[x0, m.oj], [x1, m.ok]]) { ctx.beginPath(); ctx.arc(x, yv(v), 2.5, 0, Math.PI * 2); ctx.fill(); }
+      }
+      ctx.fillStyle = 'rgba(209,212,220,0.9)'; ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillText(OZ_NAME[id], 6, top + 1);
+    });
+  }
+
+  const tip = document.createElement('div');
+  tip.className = 'cftip'; tip.hidden = true; tip.setAttribute('role', 'tooltip');
+  $('mainchart').parentElement.appendChild(tip);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  function place(ya, yb, xc) {
+    tip.hidden = false;
+    const W = tip.parentElement.clientWidth, H = $('mainchart').clientHeight, tw = tip.offsetWidth, th = tip.offsetHeight;
+    let top;
+    if (foc) {   // in focus the popup keeps clear of what it explains: the half of the chart away from it (below the readout at the top)
+      const ro = $('readout'), rb = ro && ro.offsetHeight ? ro.offsetTop + ro.offsetHeight + 6 : 8;
+      top = (ya + yb) / 2 > H / 2 ? rb : Math.max(rb, H - th - 34);
+    } else top = yb + 6 + th <= H ? yb + 6 : Math.max(4, ya - 6 - th);
+    tip.style.top = top + 'px'; tip.style.left = Math.max(4, Math.min(W - tw - 70, (xc == null ? W * 0.5 : xc) - tw / 2)) + 'px';
+  }
+  function tipCf(r) {
+    if (!r) { tip.hidden = true; return; }
     const z = r.z, D = cfCache, mid = Math.sqrt(z.lo * z.hi), dist = (mid / D.px - 1) * 100;
-    const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-    cfTip.innerHTML = `<div class="cfh"><b class="num">${fmtP(z.lo)}〜${fmtP(z.hi)}</b><span class="num">${z.lo <= D.px && D.px <= z.hi ? 'いまの値を含む' : 'いまから ' + (dist > 0 ? '+' : '') + dist.toFixed(1) + '%'}</span></div>`
+    tip.innerHTML = `<div class="cfh"><b class="num">${fmtP(z.lo)}〜${fmtP(z.hi)}</b><span class="num">${z.lo <= D.px && D.px <= z.hi ? 'いまの値を含む' : 'いまから ' + (dist > 0 ? '+' : '') + dist.toFixed(1) + '%'}</span></div>`
       + `<div class="cff">${z.n} 種: ${z.fams.map((f) => CF_FAM[f]).join('・')}</div>`
       + z.members.slice().sort((a, b) => b.p - a.p).map((m) => `<div class="cfr"><span>${CF_FAM[m.fa]}</span><span>${esc(m.lab.replace(/^フィボ /, ''))}</span><span class="num">${fmtP(m.p)}</span></div>`).join('')
-      + '<div class="cfn">重なりは描き方の一致で、勝ちやすさは検定していない</div>';
-    cfTip.hidden = false;
-    const box = cfTip.parentElement, W = box.clientWidth, H = $('mainchart').clientHeight, tw = cfTip.offsetWidth, th = cfTip.offsetHeight;
-    const top = r.b + 6 + th <= H ? r.b + 6 : Math.max(4, r.a - 6 - th);
-    cfTip.style.top = top + 'px'; cfTip.style.left = Math.max(4, Math.min(W - tw - 70, W * 0.5 - tw / 2)) + 'px';
+      + `<div class="cfn">${NOTE_ED}</div>`;
+    place(r.a, r.b, null);
+  }
+  function tipOz(r) {
+    if (!r) { tip.hidden = true; return; }
+    const z = r.z, B = S[state.tf], bull = z.dir > 0, T = (i) => fmtJST(B.t[i]), P = (i) => fmtP(bull ? B.l[i] : B.h[i]);
+    const ov = (id, v) => (id === 'cvd' ? Math.round(v).toLocaleString('en-US') : id === 'macd' ? v.toFixed(prec > 2 ? prec : 1) : v.toFixed(1));
+    tip.innerHTML = `<div class="cfh"><b>${bull ? '強気' : '弱気'} ${z.n} 種: ${z.inds.map((id) => OZ_NAME[id]).join('・')}</b></div>`
+      + z.members.map((m) => `<div class="ozr"><b>${OZ_NAME[m.ind]}</b> <span class="num">${T(m.j)} → ${T(m.k)}</span><br><span class="muted">${bull ? '安値' : '高値'}</span> <span class="num">${P(m.j)} → ${P(m.k)}</span> · <span class="muted">${OZ_NAME[m.ind]}</span> <span class="num">${ov(m.ind, m.oj)} → ${ov(m.ind, m.ok)}</span></div>`).join('')
+      + (z.notes.length ? `<div class="cff">${z.notes.join('・')}</div>` : '')
+      + `<div class="cff">確定: <span class="num">${T(z.conf)}</span> の足(ピボットの右 5 本が閉じた足)</div>`
+      + `<div class="cfn">${NOTE_ED}</div>`;
+    place(r.y - 10, r.y + 10, r.x);
+  }
+  const hitCf = (y) => { if (y == null) return null; let best = null, bd = Infinity; for (const r of cfRects) { const d = y < r.a ? r.a - y : y > r.b ? y - r.b : 0; if (d <= 8 && d < bd) { bd = d; best = r; } } return best; };   // 8 px of slack for a finger
+  const hitOz = (pt) => { if (!pt) return null; let best = null, bd = Infinity; for (const r of ozRects) { const d = Math.hypot(pt.x - r.x, pt.y - r.y); if (d <= 16 && d < bd) { bd = d; best = r; } } return best; };
+  function focEnter(kind, r) {
+    const B = S[state.tf];
+    foc = { kind, z: r.z, key: state.tf + '|' + B.c.length };
+    cfHover = ozHover = null;
+    FOC.on = true;
+    for (const s of FOC.ser) { s.__vis = s.options().visible; s.__ap({ visible: false }); }
+    for (const pl of FOC.pls) focHidePL(pl);
+    candles.__sm([]);
+    focLow.hidden = false;
+    if (kind === 'cf') tipCf(r); else tipOz(r);
+    layer.redraw(); layerLow.redraw(); layerCF.redraw();
+    drawLowFocus();
+  }
+  function focExit() {
+    if (!foc) return;
+    foc = null;
+    FOC.on = false;
+    for (const s of FOC.ser) s.__ap({ visible: s.__vis });
+    for (const pl of FOC.pls) if (pl.__st) { pl.__ap(pl.__st); pl.__st = null; }
+    candles.__sm(candles.__mk);
+    focLow.hidden = true; tip.hidden = true;
+    layer.redraw(); layerLow.redraw(); layerCF.redraw();
   }
   main.subscribeClick((p) => {
-    if (!cfOn || !p || !p.point) return;
-    const r = cfHit(p.point.y);
-    cfPin = r ? (cfPin === r.z ? null : r.z) : null;   // tap a band: open; tap it again or outside: close
-    cfShow(cfPin ? cfRects.find((x) => x.z === cfPin) : null);
-    layerCF.redraw();
+    if (!p || !p.point) return;
+    if (foc) { focExit(); return; }   // any tap while focused (the band, the mark or elsewhere) puts everything back
+    const o = ozOn ? hitOz(p.point) : null;
+    if (o) { focEnter('oz', o); return; }
+    const r = cfOn ? hitCf(p.point.y) : null;
+    if (r) focEnter('cf', r);
   });
-  const cfCanHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && foc) focExit(); });
+  const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   main.subscribeCrosshairMove((p) => {
-    if (!cfOn || !cfCanHover || cfPin) return;
-    const r = p && p.point ? cfHit(p.point.y) : null, z = r ? r.z : null;
-    if (z === cfHover) return;
-    cfHover = z; cfShow(r); layerCF.redraw();
-  });
-  $('mainchart').addEventListener('mouseleave', () => { if (!cfPin && cfHover) { cfHover = null; cfShow(null); layerCF.redraw(); } });
-  $('ind_cfZone').checked = cfOn;
-  $('ind_cfZone').addEventListener('change', (e) => {
-    cfOn = e.target.checked; cfPin = cfHover = null; cfShow(null);
-    try { localStorage.setItem(CF_LS, cfOn ? '1' : '0'); } catch (er) { /* storage may be off */ }
+    if (!canHover || foc) return;
+    const pt = p && p.point, o = pt && ozOn ? hitOz(pt) : null, r = !o && pt && cfOn ? hitCf(pt.y) : null;
+    const oz = o ? o.z : null, cz = r ? r.z : null;
+    if (oz === ozHover && cz === cfHover) return;
+    ozHover = oz; cfHover = cz;
+    if (o) tipOz(o); else tipCf(r);
     layerCF.redraw();
   });
-  window.__mwCF = { zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects };
+  $('mainchart').addEventListener('mouseleave', () => { if (!foc && (cfHover || ozHover)) { cfHover = ozHover = null; tip.hidden = true; layerCF.redraw(); } });
+  for (const [id, get, set] of [['ind_cfZone', () => cfOn, (v) => { cfOn = v; lsSet(CF_LS, v); }], ['ind_oscZone', () => ozOn, (v) => { ozOn = v; lsSet(OZ_LS, v); }]]) {
+    $(id).checked = get();
+    $(id).addEventListener('change', (e) => { focExit(); set(e.target.checked); cfHover = ozHover = null; tip.hidden = true; layerCF.redraw(); });
+  }
+  window.__mwCF = { zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
+    osc: (tf, nc) => { const B = S[tf || state.tf]; return ozCalc(B, nc == null ? B.c.length : nc); }, ozHindsight, oz: () => ozData(), get foc() { return foc; },
+    focState: () => ({ on: FOC.on, ser: [...FOC.ser].map((s) => s.options().visible), pls: [...FOC.pls].map((pl) => { const o = pl.options(); return [o.lineVisible, o.axisLabelVisible]; }), mk: candles.markers().length }) };
 
   window.__mw = { state, setAnalyst, rvLong, get OC() { return OC; }, get S() { return S; }, get calc() { return calc; }, get G() { return G; }, get mode() { return mode; }, main, low, candles, X, Y, vrvpNow, dropWS: () => { if (ws) ws.close(); }, get wsOpens() { return wsOpens; } };
   load();
