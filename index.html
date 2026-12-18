@@ -2395,7 +2395,8 @@ if (typeof module !== 'undefined') module.exports = CF15;
 </script>
 <script>
 /* スマートトレンドライン: weekly (long term) and daily trendlines found automatically, with the close-or-wick ambiguity kept as a band.
-   Closed bars only (the forming bar never counts). Log price (a straight line on a log chart).
+   Closed bars only (the forming bar never counts). Straight in the scale the chart shows: lin = true on a normal (linear) price axis, false on log
+   (a line straight on one is curved on the other, so it is fitted in the one on screen). Distances are always relative (ratios).
    1. Pivots: swing lows / highs with K bars each side (weekly K = 3 over the last 260 weeks, daily K = 5 over the last 365 days).
    2. Every pair of pivots of one side (lows = support, highs = resistance), at least minGap bars apart, gives two lines:
         ヒゲ line through the two wicks (low / high), 終値 line through the two closes of the same bars.
@@ -2423,7 +2424,10 @@ const TL = (function () {
     return a;
   }
   /* B: bars of the source timeframe (t, o, h, l, c), src 'W' | 'D'. Returns lines. */
-  function find(B, src) {
+  const fwd = (lin) => (lin ? (x) => x : Math.log);
+  const rel = (lin, v, yl) => (lin ? (yl > 0 ? (v - yl) / yl : -1e9) : Math.log(v) - yl);   // signed relative distance of v from a line value yl
+  function find(B, src, lin) {
+    const F = fwd(lin);
     const O = OPT[src], nc = B.t.length - 1;   // closed bars 0..nc-1
     if (nc < 40) return [];
     const h = B.h, l = B.l, c = B.c, t = B.t, lo0 = Math.max(0, nc - O.look);
@@ -2437,12 +2441,12 @@ const TL = (function () {
         if (b - a < O.minGap) continue;
         const L = {};
         for (const [bs, arr] of [['w', wk], ['c', c]]) {
-          const ya = Math.log(arr[a]), k = (Math.log(arr[b]) - ya) / (b - a);
+          const ya = F(arr[a]), k = (F(arr[b]) - ya) / (b - a);
           let brk = -1, pierce = 0;
           for (let i = a + 1; i < nc; i++) {
             const yl = ya + k * (i - a);
-            if (sg * (Math.log(c[i]) - yl) < -tol) { brk = i; break; }   // a close beyond the line: broken
-            if (sg * (Math.log(wk[i]) - yl) < -tol) pierce++;
+            if (sg * rel(lin, c[i], yl) < -tol) { brk = i; break; }   // a close beyond the line: broken
+            if (sg * rel(lin, wk[i], yl) < -tol) pierce++;
           }
           if (brk < 0 || (brk > b && brk >= nc - O.recent)) L[bs] = { ya, k, pierce, brk };   // standing, or broken in the last few bars (after its second anchor)
         }
@@ -2452,10 +2456,12 @@ const TL = (function () {
         let touch = 0, last = a;
         for (const j of P) {
           if (j < a) continue;
-          const tw = L.w && Math.abs(Math.log(wk[j]) - (L.w.ya + L.w.k * (j - a))) <= tol, tc = L.c && Math.abs(Math.log(c[j]) - (L.c.ya + L.c.k * (j - a))) <= tol;
+          const tw = L.w && Math.abs(rel(lin, wk[j], L.w.ya + L.w.k * (j - a))) <= tol, tc = L.c && Math.abs(rel(lin, c[j], L.c.ya + L.c.k * (j - a))) <= tol;
           if (tw || tc) { touch++; last = j; }
         }
-        const ref = L.w || L.c, now = ref.ya + ref.k * (nc - 1 - a);
+        const ref = L.w || L.c, nv = ref.ya + ref.k * (nc - 1 - a);
+        if (lin && nv <= 0) continue;
+        const now = lin ? Math.log(nv) : nv;
         if (Math.abs(now - lpx) > Math.log(2)) continue;
         const pierce = Math.min(L.w ? L.w.pierce : 1e9, L.c ? L.c.pierce : 1e9);
         cand.push({ a, b, L, touch, last, now, broken, score: touch + 0.3 * Math.log(b - a) - 0.3 * pierce + 0.5 * (last - lo0) / Math.max(1, nc - lo0) });
@@ -2470,7 +2476,7 @@ const TL = (function () {
       }
       taken.push(...tb);
       for (const z of taken) {
-        const mk = (q) => (q ? { t0: t[z.a], y0: q.ya, k: q.k / O.per, pierce: q.pierce } : null);
+        const mk = (q) => (q ? { t0: t[z.a], y0: q.ya, k: q.k / O.per, pierce: q.pierce, lin: !!lin } : null);
         out.push({ src, name: O.name, side, broken: z.broken, tbrk: z.broken ? t[Math.min(...[z.L.w, z.L.c].filter(Boolean).map((q) => q.brk))] : null, ta: t[z.a], tb: t[z.b], tl: t[z.last], touch: z.touch, score: z.score, tol, w: mk(z.L.w), c: mk(z.L.c),
           pa: { w: wk[z.a], c: c[z.a] }, pb: { w: wk[z.b], c: c[z.b] } });
       }
@@ -2482,7 +2488,8 @@ const TL = (function () {
      are each at least 2 x ATR14 (else one step back). Median line from P0 through the middle of P1-P2; tines through P1 and P2, parallel (log price).
      Wick version (highs / lows) and close version (closes of the same bars); the band between the two medians is the ambiguity. */
   const PFK = { W: 2, D: 3 };
-  function pitchfork(B, src) {
+  function pitchfork(B, src, lin) {
+    const F = fwd(lin);
     const O = OPT[src], nc = B.t.length - 1;
     if (nc < 40) return null;
     const h = B.h, l = B.l, c = B.c, o = B.o, t = B.t, lo0 = Math.max(0, nc - O.look);
@@ -2500,8 +2507,8 @@ const TL = (function () {
       if (!(p0[0] < p1[0] && p1[0] < p2[0])) continue;
       if (Math.abs(px(p1) - px(p0)) < 2 * atr || Math.abs(px(p2) - px(p1)) < 2 * atr) continue;
       const mk = (get) => {
-        const y0 = Math.log(get(p0)), y1 = Math.log(get(p1)), y2 = Math.log(get(p2)), im = (p1[0] + p2[0]) / 2, ym = (y1 + y2) / 2, k = (ym - y0) / (im - p0[0]);
-        const line = (i0, yv) => ({ t0: t[i0], y0: yv, k: k / O.per });
+        const y0 = F(get(p0)), y1 = F(get(p1)), y2 = F(get(p2)), im = (p1[0] + p2[0]) / 2, ym = (y1 + y2) / 2, k = (ym - y0) / (im - p0[0]);
+        const line = (i0, yv) => ({ t0: t[i0], y0: yv, k: k / O.per, lin: !!lin });
         return { med: line(p0[0], y0), a: line(p1[0], y1), b: line(p2[0], y2) };
       };
       return { src, name: O.name, dir: p0[1] > 0 ? 'down' : 'up', pts: [p0, p1, p2].map(([i, k]) => ({ t: t[i], w: px([i, k]), c: c[i], hi: k > 0 })),
@@ -2509,7 +2516,7 @@ const TL = (function () {
     }
     return null;
   }
-  const value = (q, t) => Math.exp(q.y0 + q.k * (t - q.t0));
+  const value = (q, t) => (q.lin ? Math.max(1e-9, q.y0 + q.k * (t - q.t0)) : Math.exp(q.y0 + q.k * (t - q.t0)));
   const label = (L, bs) => `${L.name} ${L.side === 'sup' ? '支持線' : '抵抗線'}(${bs === 'w' ? 'ヒゲ' : '終値'})`;
   return { OPT, find, pitchfork, value, label, pivots };
 })();
@@ -4833,18 +4840,64 @@ if (typeof module !== 'undefined') module.exports = TL;
     }
     rightLabels(ctx, sz, L);
   }
-  function drawC2Focus(ctx, sz) {   // the factors of the band: each at its own price, from its anchor where it has one
-    const B = S[state.tf], z = foc.z, L = [], n = B.c.length;
+  /* 合流 v2 focus: each factor drawn as the indicator itself (SMA / VWAP curves, the swing points, the Fib swing, the volume profile, the period of a
+     previous high / low...), each continued as its level to the right edge. Only short names at the right; no numbers. */
+  function drawC2Focus(ctx, sz) {
+    const B = S[state.tf], z = foc.z, L = [], n = B.c.length, i = n - 2;
     const DASH = { S: [], V: [10, 4], M: [6, 3], C: [2, 3], P: [1, 4] };
+    const xT = (t) => X(tIdx(t));
+    const lineFrom = (x0, y, dash, a) => { if (y == null) return; ctx.strokeStyle = WH(a || 0.85); ctx.lineWidth = 1.25; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(Math.max(0, x0 == null ? 0 : x0), y); ctx.lineTo(sz.width, y); ctx.stroke(); ctx.setLineDash([]); };
+    const curveXY = (pts, a, w, dash) => { ctx.strokeStyle = WH(a); ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath(); let on = false; for (const [x, y] of pts) { if (x == null || y == null || !isFinite(y)) { on = false; continue; } if (on) ctx.lineTo(x, y); else ctx.moveTo(x, y); on = true; } ctx.stroke(); ctx.setLineDash([]); };
+    const ring = (x, y, r) => { if (x == null || y == null) return; ctx.beginPath(); ctx.arc(x, y, r || 3.5, 0, Math.PI * 2); ctx.strokeStyle = WH(0.95); ctx.lineWidth = 1.5; ctx.stroke(); };
+    const seg = (xa, xb, y, w) => { if (xa == null || xb == null || y == null) return; ctx.strokeStyle = WH(0.95); ctx.lineWidth = w || 2.5; ctx.beginPath(); ctx.moveTo(Math.max(0, xa), y); ctx.lineTo(xb, y); ctx.stroke(); };
+    const done = new Set();
     for (const [p, f, lab, ref] of z.ev) {
-      const y = Y(p); if (y == null) continue;
-      let x0 = 0;
-      if (ref && ref.j != null && ref.j < n) { const x = Xc(ref.j); if (x != null) x0 = Math.max(0, x); }
-      else if (ref && ref.t != null) { const x = X(tIdx(ref.t)); if (x != null) x0 = Math.max(0, x); }
-      ctx.strokeStyle = WH(0.85); ctx.lineWidth = 1.25; ctx.setLineDash(DASH[CF15.GROUP[f]] || []);
-      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(sz.width, y); ctx.stroke(); ctx.setLineDash([]);
-      if ((f === 'swing4' || f === 'eqHL') && ref) for (const j of [ref.j, ref.j2]) { if (j == null) continue; const x = Xc(j); if (x == null) continue; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.strokeStyle = WH(0.9); ctx.lineWidth = 1.5; ctx.stroke(); }
-      L.push({ y, t: QUIET ? (f === 'round' ? 'キリ番' : c2Lab(f, lab)) : `${c2Lab(f, lab)} ${fmtP(p)}` });
+      const y = Y(p), g = CF15.GROUP[f], dash = DASH[g] || [];
+      if (y == null) continue;
+      if (f === 'sma4' && ref) {   // the SMA of this timeframe as a curve
+        const k = ref.k, pts = []; let s = 0;
+        for (let q = 0; q < n; q++) { s += B.c[q]; if (q >= k) s -= B.c[q - k]; if (q >= k - 1) pts.push([Xc(q), Y(s / k)]); }
+        curveXY(pts, 0.9, 1.75);
+      } else if (f === 'smaW' && ref) {   // the weekly SMA, drawn at the weekly closes
+        const W = S['1W'], k = ref.k, pts = []; let s = 0;
+        for (let q = 0; q < W.c.length - 1; q++) { s += W.c[q]; if (q >= k) s -= W.c[q - k]; if (q >= k - 1) pts.push([xT(W.t[q] + 604800), Y(s / k)]); }
+        curveXY(pts, 0.9, 1.75);
+      } else if ((f === 'avwap' || f === 'vwapC') && ref && ref.j != null) {   // VWAP as a curve from its anchor
+        let pv = 0, vv = 0; const pts = [];
+        for (let q = ref.j; q < n; q++) { const v = B.v[q] || 0; pv += (B.h[q] + B.l[q] + B.c[q]) / 3 * v; vv += v; if (vv > 0) pts.push([Xc(q), Y(pv / vv)]); }
+        curveXY(pts, 0.9, 1.75, [6, 3]);
+        if (f === 'avwap') ring(Xc(ref.j), Y(lab.includes('高値') ? B.h[ref.j] : B.l[ref.j]));
+      } else if ((f === 'fibR' || f === 'fibX') && ref) {   // the swing it measures (thin, dotted) and this ratio from the swing start
+        const key = 'fib'; const j0 = Math.min(ref.jh, ref.jl), j1 = Math.max(ref.jh, ref.jl), p0 = ref.jh < ref.jl ? B.h[ref.jh] : B.l[ref.jl], p1 = ref.jh < ref.jl ? B.l[ref.jl] : B.h[ref.jh];
+        if (!done.has(key)) { done.add(key); curveXY([[Xc(j0), Y(p0)], [Xc(j1), Y(p1)]], 0.5, 1, [2, 3]); ring(Xc(j0), Y(p0), 2.5); ring(Xc(j1), Y(p1), 2.5); }
+        lineFrom(Xc(j0), y, [2, 3]);
+        L.push({ y, t: lab.replace(/^延長 /, 'フィボ ') }); continue;
+      } else if (f === 'vp' && ref) {   // the volume profile of the bars it covers, faint at their left
+        if (!done.has('vp')) {
+          done.add('vp');
+          const a = ref.j; let lo = Infinity, hi = -Infinity;
+          for (let q = a; q <= i; q++) { lo = Math.min(lo, B.l[q]); hi = Math.max(hi, B.h[q]); }
+          const nb = 48, st = (hi - lo) / nb, pr = new Float64Array(nb);
+          for (let q = a; q <= i; q++) { const r0 = Math.min(nb - 1, Math.trunc((B.l[q] - lo) / st)), r1 = Math.min(nb - 1, Math.trunc((B.h[q] - lo) / st)); for (let r = r0; r <= r1; r++) pr[r] += (B.v[q] || 0) / (r1 - r0 + 1); }
+          const mx = Math.max(...pr), x0 = Math.max(0, Xc(a) || 0), Wd = sz.width * 0.22;
+          for (let r = 0; r < nb; r++) { const ya = Y(lo + (r + 1) * st), yb = Y(lo + r * st); if (ya == null || yb == null) continue; ctx.fillStyle = WH(0.12); ctx.fillRect(x0, Math.min(ya, yb) + 0.5, Wd * pr[r] / mx, Math.max(1, Math.abs(yb - ya) - 1)); }
+        }
+        lineFrom(Xc(ref.j), y, dash);
+      } else if ((f === 'swing4' || f === 'eqHL') && ref) {
+        for (const j of [ref.j, ref.j2]) if (j != null) ring(Xc(j), y);
+        lineFrom(Xc(ref.j), y, dash);
+      } else if ((f === 'swingD' || f === 'swingW') && ref) {   // the day / week of the swing as a thick piece, then its level
+        const per = f === 'swingD' ? 86400 : 604800;
+        seg(xT(ref.t), xT(ref.t + per), y); lineFrom(xT(ref.t + per), y, dash, 0.7);
+      } else if ((f === 'dpoc' || f === 'wpoc') && ref) {
+        const per = f === 'dpoc' ? 86400 : 604800, t0 = f === 'dpoc' ? ref.t : ref.t - per + 14400;
+        seg(xT(t0), xT(t0 + per), y); lineFrom(xT(t0 + per), y, dash, 0.7);
+      } else if (f === 'prev') {   // the previous day / week / month: its own span thick, then on to the right
+        const tN = B.t[i], d0 = Math.floor(tN / 86400) * 86400, w0 = Math.floor((tN - 4 * 86400) / 604800) * 604800 + 4 * 86400, dt = new Date(tN * 1000);
+        const sp = lab.startsWith('前日') ? [d0 - 86400, d0] : lab.startsWith('前週') ? [w0 - 604800, w0] : [Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() - 1, 1) / 1000, Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), 1) / 1000];
+        seg(xT(sp[0]), xT(sp[1]), y); lineFrom(xT(sp[1]), y, dash, 0.7);
+      } else lineFrom(0, y, dash, 0.6);   // a round number: only its level
+      L.push({ y, t: f === 'round' ? 'キリ番' : c2Lab(f, lab).replace(/ (高値|安値)から$/, '') });
     }
     rightLabels(ctx, sz, L);
   }
@@ -5218,10 +5271,11 @@ if (typeof module !== 'undefined') module.exports = TL;
   let tlOn = lsGet('mwlive.tl1', true), pfOn = lsGet('mwlive.pf1', false), tlMemo = { k: '', v: null }, tlSeg = [];
   function tlData() {
     if (typeof TL === 'undefined' || !S['1W'] || !S['1D']) return null;
-    const W = S['1W'], D = S['1D'], k = W.t.length + '|' + D.t.length + '|' + D.t[D.t.length - 1];
+    const lin = main.priceScale('right').options().mode !== 1;   // fitted straight in the price scale on screen (normal or log)
+    const W = S['1W'], D = S['1D'], k = W.t.length + '|' + D.t.length + '|' + D.t[D.t.length - 1] + '|' + lin;
     if (k !== tlMemo.k) {
       let v = null;
-      try { v = { tl: TL.find(W, 'W').concat(TL.find(D, 'D')), pf: [TL.pitchfork(W, 'W'), TL.pitchfork(D, 'D')].filter(Boolean) }; } catch (e) { v = null; }
+      try { v = { tl: TL.find(W, 'W', lin).concat(TL.find(D, 'D', lin)), pf: [TL.pitchfork(W, 'W', lin), TL.pitchfork(D, 'D', lin)].filter(Boolean) }; } catch (e) { v = null; }
       tlMemo = { k, v };
     }
     return tlMemo.v;
