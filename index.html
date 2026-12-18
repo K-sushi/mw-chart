@@ -61,6 +61,12 @@ details.indbox > summary .muted { font-size: 13px; }
 .optrow { margin-bottom: 2px; padding-bottom: 2px; border-bottom: 1px dashed var(--line); }
 .indhead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 2px; font-size: 13px; }
 .indrow { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.refbtn { font: inherit; font-size: 14px; line-height: 1; color: var(--muted); background: transparent; border: 0; border-radius: 6px; width: 26px; height: 26px; padding: 0; margin-left: 4px; cursor: pointer; vertical-align: middle; }
+.refbtn:hover { color: var(--ink); }
+.refbtn:disabled { cursor: default; opacity: .6; }
+.refbtn.spin { animation: refspin .8s linear infinite; }
+@keyframes refspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .refbtn.spin { animation: none; } }
 .chipbtn { font: inherit; font-size: 12.5px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 5px 12px; min-height: 34px; cursor: pointer; }
 .chipbtn:hover { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 .chipbtn:disabled { color: var(--muted); cursor: default; background: var(--surface); }
@@ -219,6 +225,8 @@ body.tv-ind #tvback { display: block; }
   .pane-label { display: none; }
   #tvbar .px { display: none; }
 }
+#tvbar #btnRefresh { position: sticky; right: -6px; margin-right: -6px !important; padding-right: 6px !important; width: 34px !important; min-width: 34px !important; z-index: 2; background: var(--bg); box-shadow: -6px 0 6px var(--bg); border-radius: 0; flex: none; width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; margin: 0; font-size: 15px; color: var(--muted); }
+#tvbar #btnRefresh:hover { color: var(--ink); }
 
 </style>
 </head>
@@ -226,7 +234,7 @@ body.tv-ind #tvback { display: block; }
 <div class="wrap">
   <div class="top">
     <div>
-      <h1><span id="anaTitle">MegaWhale チャート</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span></h1>
+      <h1><span id="anaTitle">MegaWhale チャート</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span><button type="button" class="refbtn" id="btnRefresh" title="更新" aria-label="更新">↻</button></h1>
       <p class="sub" id="anaSub">MegaWhale が動画で使う指標の組み合わせ(公開されている定義からの再実装)を、実際の足の上に重ねて見る画面です。時間軸ごとに、彼が出している指標の組み合わせから始まります。</p>
       <p class="disc" id="anaDisc" role="note">未検証の表示です。検定では優位なし。売買の助言ではありません。</p>
       <div class="anarow"><div class="seg" role="group" aria-label="分析者" id="anaseg"><button type="button" data-an="mw">MegaWhale</button><button type="button" data-an="bh">BitcoinHyper</button><button type="button" data-an="rv">Crypto Rover</button><button type="button" data-an="cc">Crypto Currently</button></div></div>
@@ -4061,6 +4069,13 @@ var RX = (function () {
   $('btnRetry').addEventListener('click', load);
   $('btnSnapNow').addEventListener('click', () => { forceSnapshot = true; load(); });
   $('btnLive').addEventListener('click', () => { forceSnapshot = false; load(); });
+  $('btnRefresh').addEventListener('click', async () => {   // ↻: try the exchange again; load() falls back to snapshot.json (no-store) and refreshes its time
+    const b = $('btnRefresh');
+    if (b.disabled) return;
+    b.disabled = true; b.classList.add('spin');
+    const t0 = Date.now();
+    try { forceSnapshot = false; await load(); } finally { setTimeout(() => { b.disabled = false; b.classList.remove('spin'); }, Math.max(0, 700 - (Date.now() - t0))); }   // spin long enough to be seen
+  });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (ready) applyTheme(); });
   let wasNarrow = null;   // the axis names are fewer and shorter on a narrow chart: redo them when the width crosses the line
   window.addEventListener('resize', () => { const nw = narrowB(); if (nw !== wasNarrow) { wasNarrow = nw; scaleW = 0; if (ready) { setIndSeries(); layer.redraw(); } } });
@@ -4109,6 +4124,7 @@ var RX = (function () {
   var grow = document.createElement('span'); grow.className = 'grow'; bar.appendChild(grow);
   var px = document.querySelector('.px'); if (px) bar.appendChild(px);
   if ($('status')) bar.appendChild($('status'));
+  if ($('btnRefresh')) bar.appendChild($('btnRefresh'));
 
   /* lower pane: one row of tabs from every family (duplicates by name dropped), plus the 200-week distance pane */
   var boxes = document.querySelectorAll('.chartbox'), mainBox = boxes[0], lowBox = boxes[1];
