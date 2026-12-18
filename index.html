@@ -62,11 +62,12 @@ details.indbox > summary .muted { font-size: 13px; }
 .indhead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 2px; font-size: 13px; }
 .indrow { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .cfnote { font-size: 12px; align-self: center; }
-.cftip { position: absolute; z-index: 30; min-width: 200px; max-width: 320px; padding: 8px 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
+.cftip { position: absolute; z-index: 30; min-width: 150px; max-width: 240px; padding: 6px 9px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
 .cftip .cfh { display: flex; justify-content: space-between; gap: 12px; }
 .cftip .cfh span { color: var(--muted); }
 .cftip .cff { color: var(--muted); margin: 2px 0 4px; }
-.cftip .cfr { display: grid; grid-template-columns: 4.2em 1fr auto; gap: 8px; }
+.cftip .cfr { display: flex; justify-content: space-between; gap: 14px; }
+.cftip .cfp { color: var(--muted); }
 .cftip .ozr { margin: 4px 0; }
 .foclow { position: absolute; inset: 0; z-index: 35; background: var(--bg); cursor: pointer; }
 .foclow canvas { position: absolute; inset: 0; }
@@ -4369,6 +4370,19 @@ var RX = (function () {
     if (!R) return;
     const B = S[state.tf], up = css('--up'), dn = css('--down');
     ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';
+    if (!foc) {   // the divergences drawn automatically: thin price lines between the two pivots (regular solid, hidden dashed)
+      for (const z of ozShown(R)) {
+        const G = new Map();
+        for (const m of z.members) G.set(m.j + '|' + m.k, m);
+        ctx.strokeStyle = z.dir > 0 ? up : dn; ctx.globalAlpha = z.n >= 3 ? 0.8 : 0.5; ctx.lineWidth = 1.25; ctx.setLineDash(z.hid ? [4, 3] : []);
+        for (const m of G.values()) {
+          const x0 = Xc(m.j), x1 = Xc(m.k), y0 = Y(z.dir > 0 ? B.l[m.j] : B.h[m.j]), y1 = Y(z.dir > 0 ? B.l[m.k] : B.h[m.k]);
+          if (x0 == null || x1 == null || y0 == null || y1 == null) continue;
+          ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        }
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+      }
+    }
     const used = new Map();   // regular and hidden on the same bar and side: stacked, not on top of each other
     for (const z of (foc ? [foc.z] : ozShown(R)).slice().sort((a, b) => Number(a.hid) - Number(b.hid))) {
       const x = Xc(z.k), py = Y(z.dir > 0 ? B.l[z.k] : B.h[z.k]);
@@ -4471,24 +4485,22 @@ var RX = (function () {
     } else top = yb + 6 + th <= H ? yb + 6 : Math.max(4, ya - 6 - th);
     tip.style.top = top + 'px'; tip.style.left = Math.max(4, Math.min(W - tw - 70, (xc == null ? W * 0.5 : xc) - tw / 2)) + 'px';
   }
-  function tipCf(r) {
+  function tipCf(r) {   // numbers only
     if (!r) { tip.hidden = true; return; }
     const z = r.z, D = cfCache, mid = Math.sqrt(z.lo * z.hi), dist = (mid / D.px - 1) * 100;
-    tip.innerHTML = `<div class="cfh"><b class="num">${fmtP(z.lo)}〜${fmtP(z.hi)}</b><span class="num">${z.lo <= D.px && D.px <= z.hi ? 'いまの値を含む' : 'いまから ' + (dist > 0 ? '+' : '') + dist.toFixed(1) + '%'}</span></div>`
-      + `<div class="cff">${z.n} 種: ${z.fams.map((f) => CF_FAM[f]).join('・')}</div>`
-      + z.members.slice().sort((a, b) => b.p - a.p).map((m) => `<div class="cfr"><span>${CF_FAM[m.fa]}</span><span>${esc(m.lab.replace(/^フィボ /, ''))}</span><span class="num">${fmtP(m.p)}</span></div>`).join('')
-      + `<div class="cfn">${NOTE_ED}</div>`;
+    tip.innerHTML = `<div class="cfh"><b class="num">${fmtP(z.lo)}〜${fmtP(z.hi)}</b><span class="num">${z.lo <= D.px && D.px <= z.hi ? '' : (dist > 0 ? '+' : '') + dist.toFixed(1) + '%'}</span></div>`
+      + z.members.slice().sort((a, b) => b.p - a.p).map((m) => `<div class="cfr"><span>${esc(m.fa === 'f' ? 'フィボ ' + m.lab.replace(/^フィボ /, '') : m.fa === 's' ? (m.ref && m.ref.hi ? 'スイング高値' : 'スイング安値') : m.lab)}</span><span class="num">${fmtP(m.p)}</span></div>`).join('');
     place(r.a, r.b, null);
   }
-  function tipOz(r) {
+  function tipOz(r) {   // numbers only
     if (!r) { tip.hidden = true; return; }
-    const z = r.z, B = S[state.tf], bull = z.dir > 0, T = (i) => fmtJST(B.t[i]), P = (i) => fmtP(bull ? B.l[i] : B.h[i]);
-    const ov = (id, v) => (id === 'cvd' ? Math.round(v).toLocaleString('en-US') : id === 'macd' ? v.toFixed(prec > 2 ? prec : 1) : v.toFixed(1));
-    tip.innerHTML = `<div class="cfh"><b>${ozLabel(z)} ${z.n} 種: ${z.inds.map((id) => OZ_NAME[id]).join('・')}</b></div>`
-      + z.members.map((m) => `<div class="ozr"><b>${OZ_NAME[m.ind]}</b> <span class="num">${T(m.j)} → ${T(m.k)}</span><br><span class="muted">${bull ? '安値' : '高値'}</span> <span class="num">${P(m.j)} → ${P(m.k)}</span> · <span class="muted">${OZ_NAME[m.ind]}</span> <span class="num">${ov(m.ind, m.oj)} → ${ov(m.ind, m.ok)}</span></div>`).join('')
-      + (z.notes.length ? `<div class="cff">${z.notes.join('・')}</div>` : '')
-      + `<div class="cff">確定: <span class="num">${T(z.conf)}</span> の足(ピボットの右 5 本が閉じた足)</div>`
-      + `<div class="cfn">${NOTE_ED}</div>`;
+    const z = r.z, B = S[state.tf], bull = z.dir > 0, P = (i) => fmtP(bull ? B.l[i] : B.h[i]);
+    const ov = (id, v) => (id === 'cvd' ? (Math.abs(v) >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : v.toFixed(0)) : id === 'macd' ? v.toFixed(prec > 2 ? prec : 1) : v.toFixed(1));
+    const m0 = z.members[0], ex = z.notes.join(' · ');
+    tip.innerHTML = `<div class="cfh"><b>${(z.hid ? (bull ? '△' : '▽') : (bull ? '▲' : '▼')) + z.n} ${ozLabel(z)}</b><span class="num">${fmtJST(B.t[z.k])}</span></div>`
+      + z.members.map((m) => `<div class="cfr"><span>${OZ_NAME[m.ind]}</span><span class="num">${ov(m.ind, m.oj)} → ${ov(m.ind, m.ok)}</span></div>`).join('')
+      + `<div class="cfr cfp"><span>${bull ? '安値' : '高値'}</span><span class="num">${P(m0.j)} → ${P(m0.k)}</span></div>`
+      + (ex ? `<div class="cff">${esc(ex)}</div>` : '');
     place(r.y - 10, r.y + 10, r.x);
   }
   const hitCf = (y) => { if (y == null) return null; let best = null, bd = Infinity; for (const r of cfRects) { const d = y < r.a ? r.a - y : y > r.b ? y - r.b : 0; if (d <= 8 && d < bd) { bd = d; best = r; } } return best; };   // 8 px of slack for a finger
