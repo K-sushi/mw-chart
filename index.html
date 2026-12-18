@@ -338,7 +338,8 @@ body.tv-ind #tvback { display: block; }
     </div>
     <div class="indrow" id="indrowCF">
       <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA の 5 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり</label>
-      <label class="chk" title="RSI・MFI・MACD・CVD の正規ダイバージェンスが 3 本以内に 2 種以上そろった所。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> 指標の重なり</label>
+      <label class="chk" title="RSI・MFI・MACD・CVD のダイバージェンスが 3 本以内に 2 種以上そろった所(正規 ▲▼ と隠れ △▽ は別に数える)。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> 指標の重なり</label>
+      <label class="chk" title="指標の重なりに、隠れダイバージェンス(価格は高い安値・指標は低い安値 = 続きの形。弱気はその逆)の重なりも出す。中抜きの △ / ▽。正規とは混ぜずに別に数えます"><input type="checkbox" id="ind_oscHid"> 隠れも出す</label>
       <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない</span>
     </div>
     <div class="indrow" id="indrowRX" hidden>
@@ -4145,7 +4146,7 @@ var RX = (function () {
   const NOTE_ED = '重なりは描き方の一致で、勝ちやすさは検定していない';
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v === '1'; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { /* storage may be off */ } };
-  let cfOn = lsGet(CF_LS, true), ozOn = lsGet(OZ_LS, true);
+  let cfOn = lsGet(CF_LS, true), ozOn = lsGet(OZ_LS, true), ozHid = lsGet('mwlive.oscH1', true);
   function cfZones(B) {
     const n = B.c.length, VIS = 120, K = 5, h = B.h, l = B.l, c = B.c;
     if (n < 30) return null;
@@ -4208,9 +4209,10 @@ var RX = (function () {
   }
 
   // ---------------------------------------------------------------- oscillator overlap ("指標の重なり")
-  /* Regular divergences (BH.divergences: oscillator pivots 5 bars each side, 5..60 bars apart; hidden ones not counted) of RSI 14, MFI 14,
+  /* Divergences (BH.divergences: oscillator pivots 5 bars each side, 5..60 bars apart) of RSI 14, MFI 14,
      the MACD line (12, 26) and CVD (taker buy - sell, cumulative), on CLOSED bars only (the forming bar never counts).
-     A divergence is known at its confirm bar k + 5 (k = the second pivot). Per direction, in confirm order: the divergences known so far and not
+     Four separate groups, never mixed: regular bull (1), regular bear (-1), hidden bull (2), hidden bear (-2) (regular = reversal, hidden = continuation).
+     A divergence is known at its confirm bar k + 5 (k = the second pivot). Per group, in confirm order: the divergences known so far and not
      yet used form a pool; take the window [k_i, k_i + 3] (3 bars, starting at a divergence) with the most distinct indicators, ties -> narrower
      span, newer; remove its divergences and repeat while it has 2 or more indicators. An overlap is fixed at the bar where it is taken
      (= its last k + 5) and never changes afterwards (no repainting). Overbought / oversold at the last k is a note, not counted. */
@@ -4222,12 +4224,12 @@ var RX = (function () {
     const ser = { rsi: MW.rsi(c, 14), mfi: BH.mfi(h, l, c, v, 14), macd: BH.macd(c).line, cvd: tb ? BH.cvd(v, tb) : null };
     const div = {}, ev = [];
     for (const [id] of OZ_IND) {
-      div[id] = ser[id] ? BH.divergences(ser[id], h, l).filter((d) => d[4] === 1 || d[4] === -1) : [];
-      for (const d of div[id]) ev.push({ ind: id, j: d[0], k: d[1], oj: d[2], ok: d[3], dir: d[4], conf: d[1] + 5 });
+      div[id] = ser[id] ? BH.divergences(ser[id], h, l) : [];
+      for (const d of div[id]) ev.push({ ind: id, j: d[0], k: d[1], oj: d[2], ok: d[3], kind: d[4], dir: Math.sign(d[4]), hid: Math.abs(d[4]) === 2, conf: d[1] + 5 });
     }
     ev.sort((a, b) => a.conf - b.conf || OZ_IND.findIndex((x) => x[0] === a.ind) - OZ_IND.findIndex((x) => x[0] === b.ind));
-    const zones = [], pool = { 1: [], '-1': [] };
-    const take = (P, t, dir) => {
+    const KINDS = [1, -1, 2, -2], zones = [], pool = { 1: [], '-1': [], 2: [], '-2': [] };
+    const take = (P, t, kind) => {
       for (;;) {
         let best = null;
         for (const a of P) {
@@ -4240,17 +4242,17 @@ var RX = (function () {
         }
         if (!best || best.inds.length < 2) return;
         const kL = Math.max(...best.m.map((x) => x.k));
-        zones.push({ dir, k: kL, conf: t, n: best.inds.length, inds: OZ_IND.map((x) => x[0]).filter((id) => best.inds.includes(id)), members: best.m.slice().sort((a, b) => a.k - b.k) });
+        zones.push({ kind, dir: Math.sign(kind), hid: Math.abs(kind) === 2, k: kL, conf: t, n: best.inds.length, inds: OZ_IND.map((x) => x[0]).filter((id) => best.inds.includes(id)), members: best.m.slice().sort((a, b) => a.k - b.k) });
         for (const x of best.m) P.splice(P.indexOf(x), 1);
       }
     };
     for (let e = 0; e < ev.length;) {
       const t = ev[e].conf;
-      for (; e < ev.length && ev[e].conf === t; e++) pool[ev[e].dir].push(ev[e]);
-      for (const dir of [1, -1]) {
-        const P = pool[dir];
+      for (; e < ev.length && ev[e].conf === t; e++) pool[ev[e].kind].push(ev[e]);
+      for (const kind of KINDS) {
+        const P = pool[kind];
         for (let q = P.length - 1; q >= 0; q--) if (P[q].k < t - 5 - 3) P.splice(q, 1);   // too old to share a 3-bar window with anything new
-        take(P, t, dir);
+        take(P, t, kind);
       }
     }
     for (const z of zones) {
@@ -4264,9 +4266,9 @@ var RX = (function () {
   // the spec's whole-history greedy (for checking: it may differ from the no-repaint version only where a later divergence falls into a fixed window)
   function ozHindsight(R) {
     const out = [];
-    for (const dir of [1, -1]) {
+    for (const kind of [1, -1, 2, -2]) {
       let P = [];
-      for (const [id] of OZ_IND) for (const d of R.div[id]) if (d[4] === dir) P.push({ ind: id, k: d[1] });
+      for (const [id] of OZ_IND) for (const d of R.div[id]) if (d[4] === kind) P.push({ ind: id, k: d[1] });
       for (;;) {
         let best = null;
         for (const a of P) {
@@ -4277,7 +4279,7 @@ var RX = (function () {
           if (lt) best = { key, m, inds, last };
         }
         if (!best || best.inds.length < 2) break;
-        out.push({ dir, k: best.last, inds: OZ_IND.map((x) => x[0]).filter((id) => best.inds.includes(id)) });
+        out.push({ kind, dir: Math.sign(kind), k: best.last, inds: OZ_IND.map((x) => x[0]).filter((id) => best.inds.includes(id)) });
         P = P.filter((x) => !best.m.includes(x));
       }
     }
@@ -4292,7 +4294,8 @@ var RX = (function () {
     if (key !== ozKey) { ozKey = key; try { ozCache = ozCalc(B, nc); } catch (e) { ozCache = null; } }
     return ozCache;
   }
-  const ozShown = (R) => (R ? R.zones.filter((z) => z.k >= S[state.tf].c.length - 120) : []);
+  const ozShown = (R) => (R ? R.zones.filter((z) => z.k >= S[state.tf].c.length - 120 && (ozHid || !z.hid)) : []);
+  const ozLabel = (z) => (z.hid ? '隠れの' : '') + (z.dir > 0 ? '強気' : '弱気');
 
   // ---------------------------------------------------------------- drawing, taps, focus
   let cfRects = [], ozRects = [], cfHover = null, ozHover = null, foc = null;   // foc = { kind: 'cf' | 'oz', z, key }
@@ -4366,10 +4369,12 @@ var RX = (function () {
     if (!R) return;
     const B = S[state.tf], up = css('--up'), dn = css('--down');
     ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';
-    for (const z of foc ? [foc.z] : ozShown(R)) {
+    const used = new Map();   // regular and hidden on the same bar and side: stacked, not on top of each other
+    for (const z of (foc ? [foc.z] : ozShown(R)).slice().sort((a, b) => Number(a.hid) - Number(b.hid))) {
       const x = Xc(z.k), py = Y(z.dir > 0 ? B.l[z.k] : B.h[z.k]);
       if (x == null || py == null || x < -20 || x > sz.width + 20) continue;
-      const y = z.dir > 0 ? py + 11 : py - 11, t = (z.dir > 0 ? '▲' : '▼') + z.n;
+      const slot = z.k + '|' + z.dir, q = used.get(slot) || 0; used.set(slot, q + 1);
+      const y = z.dir > 0 ? py + 11 + 13 * q : py - 11 - 13 * q, t = (z.hid ? (z.dir > 0 ? '△' : '▽') : (z.dir > 0 ? '▲' : '▼')) + z.n;   // hidden: outlined
       ctx.globalAlpha = z.n >= 3 || foc || z === ozHover ? 1 : 0.55;
       ctx.fillStyle = z.dir > 0 ? up : dn; ctx.textBaseline = z.dir > 0 ? 'top' : 'bottom';
       ctx.fillText(t, x, y + (z.dir > 0 ? -5 : 5));
@@ -4479,7 +4484,7 @@ var RX = (function () {
     if (!r) { tip.hidden = true; return; }
     const z = r.z, B = S[state.tf], bull = z.dir > 0, T = (i) => fmtJST(B.t[i]), P = (i) => fmtP(bull ? B.l[i] : B.h[i]);
     const ov = (id, v) => (id === 'cvd' ? Math.round(v).toLocaleString('en-US') : id === 'macd' ? v.toFixed(prec > 2 ? prec : 1) : v.toFixed(1));
-    tip.innerHTML = `<div class="cfh"><b>${bull ? '強気' : '弱気'} ${z.n} 種: ${z.inds.map((id) => OZ_NAME[id]).join('・')}</b></div>`
+    tip.innerHTML = `<div class="cfh"><b>${ozLabel(z)} ${z.n} 種: ${z.inds.map((id) => OZ_NAME[id]).join('・')}</b></div>`
       + z.members.map((m) => `<div class="ozr"><b>${OZ_NAME[m.ind]}</b> <span class="num">${T(m.j)} → ${T(m.k)}</span><br><span class="muted">${bull ? '安値' : '高値'}</span> <span class="num">${P(m.j)} → ${P(m.k)}</span> · <span class="muted">${OZ_NAME[m.ind]}</span> <span class="num">${ov(m.ind, m.oj)} → ${ov(m.ind, m.ok)}</span></div>`).join('')
       + (z.notes.length ? `<div class="cff">${z.notes.join('・')}</div>` : '')
       + `<div class="cff">確定: <span class="num">${T(z.conf)}</span> の足(ピボットの右 5 本が閉じた足)</div>`
@@ -4531,7 +4536,7 @@ var RX = (function () {
     layerCF.redraw();
   });
   $('mainchart').addEventListener('mouseleave', () => { if (!foc && (cfHover || ozHover)) { cfHover = ozHover = null; tip.hidden = true; layerCF.redraw(); } });
-  for (const [id, get, set] of [['ind_cfZone', () => cfOn, (v) => { cfOn = v; lsSet(CF_LS, v); }], ['ind_oscZone', () => ozOn, (v) => { ozOn = v; lsSet(OZ_LS, v); }]]) {
+  for (const [id, get, set] of [['ind_cfZone', () => cfOn, (v) => { cfOn = v; lsSet(CF_LS, v); }], ['ind_oscZone', () => ozOn, (v) => { ozOn = v; lsSet(OZ_LS, v); }], ['ind_oscHid', () => ozHid, (v) => { ozHid = v; lsSet('mwlive.oscH1', v); }]]) {
     $(id).checked = get();
     $(id).addEventListener('change', (e) => { focExit(); set(e.target.checked); cfHover = ozHover = null; tip.hidden = true; layerCF.redraw(); });
   }
