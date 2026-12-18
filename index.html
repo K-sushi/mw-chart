@@ -246,6 +246,15 @@ body.tv-ind #tvback { display: block; }
 @media (max-width: 760px) { #tvbar .tvlong { display: none; } }
 /* 重なり group heading stays visible at the top of the ƒx list */
 #indbox #indrowCF .rxhead { display: block; width: 100%; padding: 10px 0 2px; color: #d1d4dc; font-weight: 600; font-size: 13px; }
+/* 15m added a sixth timeframe: tighter toolbar on a phone so that 重なり and ƒx still show without scrolling */
+@media (max-width: 760px) {
+  #tvbar { padding: 0 2px; gap: 0; }
+  #tvbar .seg button { padding: 0 4px; }
+  #tvbar .sep { margin: 0 1px; }
+  #tvbar #symSel { max-width: 104px; }
+  #tvbar select { padding-left: 4px; }
+  #tvbar #btnSolo { padding: 0 7px; }
+}
 
 </style>
 </head>
@@ -265,7 +274,7 @@ body.tv-ind #tvback { display: block; }
   <div class="bar" id="bar">
     <select id="symSel" aria-label="銘柄"></select>
     <div class="seg" role="group" aria-label="時間軸" id="tfseg">
-      <button type="button" data-tf="1h">1h</button><button type="button" data-tf="4h">4h</button><button type="button" data-tf="1D">1D</button><button type="button" data-tf="1W">1W</button><button type="button" data-tf="1M">1M</button>
+      <button type="button" data-tf="15m">15m</button><button type="button" data-tf="1h">1h</button><button type="button" data-tf="4h">4h</button><button type="button" data-tf="1D">1D</button><button type="button" data-tf="1W">1W</button><button type="button" data-tf="1M">1M</button>
     </div>
   </div>
   <div class="controls">
@@ -1121,7 +1130,7 @@ var BH = (function () {
     const sw = swing(B.h, B.l, 10);
     const avLo = sw ? avwap(B.h, B.l, B.c, B.v, sw.iLo) : F(n), avHi = sw ? avwap(B.h, B.l, B.c, B.v, sw.iHi) : F(n);
     const fr = sw ? frvp(B, B.t[sw.i0], B.t[last] + tfsec, 24) : null;
-    const low = tf === '1h' || tf === '4h';
+    const low = tf === '15m' || tf === '1h' || tf === '4h';
     const np = low ? nakedPocs(H1, 86400, 0) : nakedPocs(H4, 604800, 345600);
     const dl = htfLevels(D.h, D.l, 5, 6), wl = htfLevels(W.h, W.l, 3, 4);
     const tl = trendlines(B.h, B.l, B.c, 10);
@@ -2152,20 +2161,20 @@ var RX = (function () {
     const b = $('btnRetry'); b.hidden = false; b.textContent = '読み込み直す'; b.addEventListener('click', () => location.reload());
     return;
   }
-  const TFS = ['1h', '4h', '1D', '1W', '1M'];
-  const TFSEC = { '1h': 3600, '4h': 14400, '1D': 86400, '1W': 604800, '1M': 2629746 };   // 1M: the mean month (bars start on the 1st, see snap / barEnd)
-  const BINT = { '1h': '1h', '4h': '4h', '1D': '1d', '1W': '1w', '1M': '1M' };
-  const TFBY = { '1h': '1h', '4h': '4h', '1d': '1D', '1w': '1W', '1mo': '1M' };
-  const PAGES = { '1h': 3, '4h': 3, '1D': 6, '1W': 1, '1M': 1 };            // pages of 1000 bars read at start
-  const VSRC = { '1h': '1h', '4h': '1h', '1D': '4h', '1W': '1D', '1M': '1W' };  // bars the volume profile is built from
+  const TFS = ['15m', '1h', '4h', '1D', '1W', '1M'];
+  const TFSEC = { '15m': 900, '1h': 3600, '4h': 14400, '1D': 86400, '1W': 604800, '1M': 2629746 };   // 1M: the mean month (bars start on the 1st, see snap / barEnd)
+  const BINT = { '15m': '15m', '1h': '1h', '4h': '4h', '1D': '1d', '1W': '1w', '1M': '1M' };
+  const TFBY = { '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1D', '1w': '1W', '1mo': '1M' };
+  const PAGES = { '15m': 3, '1h': 3, '4h': 3, '1D': 6, '1W': 1, '1M': 1 };            // pages of 1000 bars read at start
+  const VSRC = { '15m': '15m', '1h': '1h', '4h': '1h', '1D': '4h', '1W': '1D', '1M': '1W' };  // bars the volume profile is built from
   const HOSTS = ['https://api.binance.com', 'https://api1.binance.com', 'https://api-gcp.binance.com', 'https://data-api.binance.vision'];
   const WSBASE = 'wss://stream.binance.com:9443/stream?streams=';
   const SYMS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT'];
   const IKEYS = ['ichi', 'bmsb', 'smcS', 'smcI', 'smcEq', 'smcSW', 'vrvp', 'cipA', 'gc', 'sess'];
   // What he leaves switched on, by timeframe: shown in at least 40% of that timeframe's legend frames (OCR of 160 video frames, 2025-09 .. 2026-07)
   const SMC4 = { smcS: true, smcI: true, smcEq: true, smcSW: true };
-  const PRESET = { '1h': Object.assign({ vrvp: true, cipA: true }, SMC4), '4h': Object.assign({ vrvp: true, cipA: true }, SMC4), '1D': Object.assign({ vrvp: true, cipA: true }, SMC4), '1W': { ichi: true, vrvp: true, cipA: true } };
-  const PRESET_TXT = { '1h': 'VRVP・Cipher A・SMC', '4h': 'VRVP・Cipher A・SMC', '1D': 'VRVP・Cipher A・SMC', '1W': 'VRVP・Cipher A・一目' };
+  const PRESET = { '15m': Object.assign({ vrvp: true, cipA: true }, SMC4), '1h': Object.assign({ vrvp: true, cipA: true }, SMC4), '4h': Object.assign({ vrvp: true, cipA: true }, SMC4), '1D': Object.assign({ vrvp: true, cipA: true }, SMC4), '1W': { ichi: true, vrvp: true, cipA: true } };
+  const PRESET_TXT = { '15m': 'VRVP・Cipher A・SMC', '1h': 'VRVP・Cipher A・SMC', '4h': 'VRVP・Cipher A・SMC', '1D': 'VRVP・Cipher A・SMC', '1W': 'VRVP・Cipher A・一目' };
   // BitcoinHyper (second analyst, bh_core.js): his hand-drawn tools as fixed mechanical versions. Presets come from 91 of his videos (transcript counts + frame OCR, hyper_report_ja.md); nPOC is off by default (never named in the transcripts)
   const ANALYSTS = ['mw', 'bh', 'rv', 'cc'];
   // Crypto Currently (fourth analyst, cc_core.js): his three weekly tools as fixed rules: 50-week SMA trend (one weekly close beyond +-3% flips it),
@@ -2194,12 +2203,14 @@ var RX = (function () {
   /* Liquidity / Monthly / Fib labels by timeframe = share of his videos on that timeframe showing the label on the right edge (frame OCR, ocr_tally.md):
      Liquidity 1h 19%, 4h 24%, 1D 17%, 1W 1 of 12; Monthly 4h 12%, 1D 13% (1h 9%); Fib 0.618 1h 26%, 4h 16%. Targets: 'target' is said in 96% of videos. */
   const BPRESET = {
+    '15m': { bhCZ: true, bhGP: true, bhAV: true, bhVP: true, bhHTF: true, bhTL: true, bhLQ: true, bhDF: true, bhAX: true },
     '1h': { bhCZ: true, bhGP: true, bhAV: true, bhVP: true, bhHTF: true, bhTL: true, bhLQ: true, bhDF: true, bhAX: true },   // SFP is off by default (an arrow on a bar reads like a trade signal)
     '4h': { bhCZ: true, bhGP: true, bhAV: true, bhVP: true, bhHTF: true, bhTL: true, bhLQ: true, bhMO: true, bhDF: true, bhTG: true, bhAX: true },
     '1D': { bhCZ: true, bhGP: true, bhAV: true, bhVP: true, bhHTF: true, bhTL: true, bhLQ: true, bhMO: true, bhTG: true, bhAX: true },
     '1W': { bhCZ: true, bhGP: true, bhHTF: true, bhTL: true, bhSMA: true, bhMO: true, bhTG: true, bhAX: true },
   };
   const BPRESET_TXT = {
+    '15m': '合流ゾーン・フィボ・D フィボ・AVWAP・出来高・日足/週足の線と構造・トレンドライン・Liquidity・右端の名前(SFP は既定オフ)',
     '1h': '合流ゾーン・フィボ・D フィボ・AVWAP・出来高・日足/週足の線と構造・トレンドライン・Liquidity・右端の名前(SFP は既定オフ)',
     '4h': '合流ゾーン・フィボ・D フィボ・AVWAP・出来高・日足/週足の線と構造・月足の線・トレンドライン・Liquidity・フィボ拡張と週足 SMA・右端の名前(下段のダイバージェンスを見る足)',
     '1D': '合流ゾーン・フィボ・AVWAP・出来高・日足/週足の線と構造・月足の線・トレンドライン・Liquidity・フィボ拡張と週足 SMA・右端の名前',
@@ -2248,7 +2259,7 @@ var RX = (function () {
     let m, changed = null;
     if (h === 'snapshot') { if (first) forceSnapshot = true; }
     else if ((m = h.match(/^sym-([a-z0-9]{5,20})$/))) { const s = m[1].toUpperCase(); if (s !== state.sym) { state.sym = s; changed = 'sym'; } }
-    else if ((m = h.match(/^tf-(1h|4h|1d|1w|1mo)$/))) { if (state.tf !== TFBY[m[1]]) { state.tf = TFBY[m[1]]; changed = 'tf'; } }
+    else if ((m = h.match(/^tf-(15m|1h|4h|1d|1w|1mo)$/))) { if (state.tf !== TFBY[m[1]]) { state.tf = TFBY[m[1]]; changed = 'tf'; } }
     else if ((m = h.match(/^pane-(wt|cb|rsi)$/))) { if (state.pane !== m[1]) { state.pane = m[1]; changed = 'pane'; } }
     else if ((m = h.match(/^analyst-(mw|bh|rv|cc)$/))) { if (state.analyst !== m[1]) { state.analyst = m[1]; changed = 'analyst'; } }
     return changed;
@@ -2331,7 +2342,7 @@ var RX = (function () {
     const j = await fetch('snapshot.json', { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
     const out = {};
     if (!j.tf['1M'] && j.tf['1D']) j.tf['1M'] = monthlyFrom(j.tf['1D']);
-    for (const tf of TFS) { const b = j.tf[tf]; out[tf] = { t: b.t.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice(), tb: Array.isArray(b.tb) && b.tb.length === b.t.length ? b.tb.slice() : [] }; }
+    for (const tf of TFS) { const b = j.tf[tf] || mkBars(); out[tf] = { t: b.t.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice(), tb: Array.isArray(b.tb) && b.tb.length === b.t.length ? b.tb.slice() : [] }; }
     return { bars: out, symbol: String(j.symbol || '').toUpperCase(), asof: +j.asof || 0, source: String(j.source || ''), onchain: j.onchain || null, rvx: j.rvx || null };
   }
 
@@ -2387,7 +2398,7 @@ var RX = (function () {
   let EX = {}, EXsnap = null, EXt = {};
   const EXTTL = { depth: 60e3, trades: 60e3, prem: 300e3, ls: 300e3, fut: 300e3 };   // live only: the order book and trades go stale fast
   const exStale = (key) => !snapInfo && EXTTL[key.split(':')[0]] && Date.now() - (EXt[key] || 0) > EXTTL[key.split(':')[0]];
-  const BI = { '1h': '1h', '4h': '4h', '1D': '1d', '1W': '1w', '1M': '1M' };
+  const BI = { '15m': '1h', '1h': '1h', '4h': '4h', '1D': '1d', '1W': '1w', '1M': '1M' };
   const kl = (r) => [r[0] / 1000, +r[1], +r[2], +r[3], +r[4], +r[5], +r[9]];
   async function exGet(kind, tf) {   // cached; live first, then the snapshot copy (daily or weekly)
     const key = kind + ':' + tf;
@@ -2630,7 +2641,7 @@ var RX = (function () {
     const lo = Math.floor(vr.from) - 1, hi = Math.ceil(vr.to) + 1;
     if (on.ichi) fillBetween(ctx, R.ichi.sa, R.ichi.sb, lo, hi, (up) => RGBA(up ? '#43a047' : '#e53935', 0.13));
     if (on.bmsb) fillBetween(ctx, R.bmsb.a, R.bmsb.b, lo, hi, () => RGBA('#f5a623', 0.14));
-    if (on.sess && (tf === '1h' || tf === '4h') && G.sess.s.length) {
+    if (on.sess && (tf === '15m' || tf === '1h' || tf === '4h') && G.sess.s.length) {
       const Sx = G.sess, nb = B.t.length, tLo = B.t[Math.max(0, Math.min(nb - 1, lo))], tHi = B.t[Math.max(0, Math.min(nb - 1, hi))];
       const dLo = Math.max(0, Math.floor((tLo - Sx.t0) / 86400) - 1), dHi = Math.floor((tHi - Sx.t0) / 86400) + 1;
       const cols = ['#8e24aa', '#e53935', '#1e88e5', '#43a047'];
@@ -2910,7 +2921,7 @@ var RX = (function () {
       hline(ctx, x0, right, P.pocPx, '#e53935', [], 1.5); hline(ctx, x0, right, P.vaHiPx, BCOL.vpU, [4, 3]); hline(ctx, x0, right, P.vaLoPx, BCOL.vpU, [4, 3]);
     }
     if (on.bhNP) {
-      const per = tf === '1h' || tf === '4h' ? 86400 : 604800;
+      const per = tf === '15m' || tf === '1h' || tf === '4h' ? 86400 : 604800;
       for (const [ps, p] of Z.np.slice(-12)) { if (!near(p)) continue; const x0 = X(tIdx(ps + per)); hline(ctx, Math.max(0, x0 == null ? 0 : x0), right, p, BCOL.np, [6, 4]); }
     }
     /* daily / weekly / monthly levels and the D / W structure: only the structure line nearest the close above and below is drawn thick
@@ -3120,7 +3131,7 @@ var RX = (function () {
     candles.setData(d);
     idxMap = new Map(B.t.map((t, i) => [t, i]));
   }
-  const barsShown = () => (narrowB() ? 90 : { '1h': 220, '4h': 220, '1D': 260, '1W': 180, '1M': 120 }[state.tf]);   // about 3 px a bar on a phone
+  const barsShown = () => (narrowB() ? 90 : { '15m': 220, '1h': 220, '4h': 220, '1D': 260, '1W': 180, '1M': 120 }[state.tf]);   // about 3 px a bar on a phone
   function rightOff() {   // bars left empty right of the last one; with BitcoinHyper's names on, wide enough for the name boxes
     if (!isBH() || !state.indB[state.tf].bhAX) return Math.max(isRV() || isCC() ? 8 : 4, state.ind[state.tf].ichi ? 28 : 4, isBH() ? 6 : 0);
     if (!state.indB[state.tf].bhAX) return 6;
