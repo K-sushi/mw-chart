@@ -61,6 +61,13 @@ details.indbox > summary .muted { font-size: 13px; }
 .optrow { margin-bottom: 2px; padding-bottom: 2px; border-bottom: 1px dashed var(--line); }
 .indhead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 2px; font-size: 13px; }
 .indrow { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.cfnote { font-size: 12px; align-self: center; }
+.cftip { position: absolute; z-index: 30; min-width: 200px; max-width: 300px; padding: 8px 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
+.cftip .cfh { display: flex; justify-content: space-between; gap: 12px; }
+.cftip .cfh span { color: var(--muted); }
+.cftip .cff { color: var(--muted); margin: 2px 0 4px; }
+.cftip .cfr { display: grid; grid-template-columns: 4.2em 1fr auto; gap: 8px; }
+.cftip .cfn { color: var(--muted); font-size: 11px; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
 .refbtn { font: inherit; font-size: 14px; line-height: 1; color: var(--muted); background: transparent; border: 0; border-radius: 6px; width: 26px; height: 26px; padding: 0; margin-left: 4px; cursor: pointer; vertical-align: middle; }
 .refbtn:hover { color: var(--ink); }
 .refbtn:disabled { cursor: default; opacity: .6; }
@@ -324,6 +331,10 @@ body.tv-ind #tvback { display: block; }
       <label class="chk" title="直近スイングのトレンド型フィボ拡張 1.272・1.618(スイングの後の反対向きの動きの端から)と、週足の SMA200・300。彼が Target と呼ぶ線の機械版"><input type="checkbox" id="ind_bhTG"> フィボ拡張・週足 SMA(彼の Target)</label>
       <label class="chk" title="彼の画面のように、水平の道具の名前と価格(Daily・Weekly・Monthly・Fib・POC・Liquidity・Ext など)を価格軸の横に出す。終値に近い 10 本まで(狭い画面は 4 本、短い名前)、同じ名前は上側・下側で 1 つずつ、重ならないようにずらします"><input type="checkbox" id="ind_bhAX"> 右端の名前ラベル</label>
       <label class="chk" title="下段の指標と価格のダイバージェンス。下段と価格チャートの両方に線。実線 = 通常、点線 = 隠れ"><input type="checkbox" id="optDivB"> ダイバージェンス</label>
+    </div>
+    <div class="indrow" id="indrowCF">
+      <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA の 5 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり</label>
+      <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない</span>
     </div>
     <div class="indrow" id="indrowRX" hidden>
       <span class="muted rxhead">5 秒ごとのコマで見えた引き方(既定はオフ。線の引き方の再現で、売買の助言ではありません)</span>
@@ -4090,6 +4101,136 @@ var RX = (function () {
   /* the chart measures its own size a moment after the first view is set (autoSize): while the view is still the first one, set it again for the real width */
   main.timeScale().subscribeSizeChange(() => { if (ready && fitRecent) requestAnimationFrame(() => { if (ready && fitRecent) showLatest(); }); });
   setTf(state.tf, false);
+  // ---------------------------------------------------------------- line overlap ("線の重なり"): bands where different kinds of lines meet
+  /* The same definition as video/confluence/conf_map.py (find_zones), on the bars of the timeframe shown. A drawing aid, not tested for edge.
+     Lines (5 kinds): structure = swing highs / lows (5 bars each side) in the last 120 bars; Fib 0.382-0.786 of the impulse (RX.bh.impulse);
+     volume = POC / VAH / VAL from the capitulation low (RX.bh.capitulationVP); VWAP = anchored from the low / high wick (RX.bh.wickAnchor);
+     SMA 20 / 50 / 100 / 200 of the close. Only lines inside [0.97 x low, 1.03 x high] of the last 120 bars.
+     Bands: width w = ln(1 + 0.5 ATR14 / price) in log price; take the window [u_i, u_i + w] (starting at a line) with the most distinct kinds,
+     ties -> narrower span, centre nearer the price, lower; remove its lines and repeat until fewer than 2 kinds. Order-free; bands share no line. */
+  const CF_LS = 'mwlive.cf1', CF_FAM = { s: '構造', f: 'フィボ', v: '出来高', w: 'VWAP', m: 'SMA' };
+  let cfOn = true;
+  try { const v = localStorage.getItem(CF_LS); if (v != null) cfOn = v === '1'; } catch (e) { /* storage may be off */ }
+  function cfZones(B) {
+    const n = B.c.length, VIS = 120, K = 5, h = B.h, l = B.l, c = B.c;
+    if (n < 30) return null;
+    const px = c[n - 1];
+    let atr = null;
+    for (let i = 1; i < n; i++) { const tr = Math.max(h[i] - l[i], Math.abs(h[i] - c[i - 1]), Math.abs(l[i] - c[i - 1])); atr = atr == null ? tr : (atr * 13 + tr) / 14; }   // Wilder
+    const tol = 0.5 * atr;
+    let lo = Infinity, hi = -Infinity;
+    for (let i = Math.max(0, n - VIS); i < n; i++) { lo = Math.min(lo, l[i]); hi = Math.max(hi, h[i]); }
+    const ylo = lo * 0.97, yhi = hi * 1.03, items = [];
+    const add = (p, fa, lab) => { if (p != null && isFinite(p) && p >= ylo && p <= yhi) items.push([p, fa, lab]); };
+    for (let i = Math.max(K, n - VIS); i < n - K; i++) {
+      let isH = true, isL = true;
+      for (let j = i - K; j <= i + K; j++) { if (h[i] < h[j]) isH = false; if (l[i] > l[j]) isL = false; }
+      if (isH) add(h[i], 's', 'スイング高値');
+      if (isL) add(l[i], 's', 'スイング安値');
+    }
+    const sw = RX.bh.impulse(h, l);
+    if (sw) for (const r of [0.382, 0.5, 0.618, 0.65, 0.786]) add(sw.p1 - (sw.p1 - sw.p0) * r, 'f', 'フィボ ' + r);
+    const vp = RX.bh.capitulationVP(B);
+    if (vp) { add(vp.poc, 'v', 'POC'); add(vp.vah, 'v', 'VAH'); add(vp.val, 'v', 'VAL'); }
+    for (const [side, lab] of [['low', 'AVWAP 安値から'], ['high', 'AVWAP 高値から']]) { const x = RX.bh.wickAnchor(B, side); if (x) { const k = RX.lastIdx(x.line); if (k >= 0) add(x.line[k], 'w', lab); } }
+    for (const k of [20, 50, 100, 200]) if (n >= k) { let s = 0; for (let i = n - k; i < n; i++) s += c[i]; add(s / k, 'm', 'SMA' + k); }
+    const w = Math.log(1 + tol / px), lpx = Math.log(px);
+    let pts = items.map(([p, fa, lab]) => ({ u: Math.log(p), p, fa, lab })).sort((a, b) => a.u - b.u || (a.fa < b.fa ? -1 : a.fa > b.fa ? 1 : 0) || (a.lab < b.lab ? -1 : a.lab > b.lab ? 1 : 0));
+    const zones = [];
+    for (;;) {
+      let best = null;
+      for (let i = 0; i < pts.length; i++) {
+        let j = i;
+        while (j + 1 < pts.length && pts[j + 1].u - pts[i].u <= w) j++;
+        const fams = [...new Set(pts.slice(i, j + 1).map((x) => x.fa))];
+        const key = [-fams.length, pts[j].u - pts[i].u, Math.abs((pts[i].u + pts[j].u) / 2 - lpx), pts[i].u];
+        let lt = !best;
+        if (best) for (let q = 0; q < 4; q++) { if (key[q] < best.key[q]) { lt = true; break; } if (key[q] > best.key[q]) break; }
+        if (lt) best = { key, i, j, fams };
+      }
+      if (!best || best.fams.length < 2) break;
+      const m = pts.slice(best.i, best.j + 1);
+      zones.push({ lo: m[0].p, hi: m[m.length - 1].p, n: best.fams.length, fams: best.fams, members: m });
+      pts = pts.slice(0, best.i).concat(pts.slice(best.j + 1));
+    }
+    zones.sort((a, b) => a.lo - b.lo);
+    return { px, atr, tol, items, zones };
+  }
+  let cfCache = null, cfKey = '', cfAt = 0;
+  function cfData() {
+    const B = S && S[state.tf];
+    if (!ready || !B || !B.c.length) return null;
+    const n = B.c.length, key = state.tf + '|' + n + '|' + B.t[n - 1];
+    if (key !== cfKey || (B.c[n - 1] !== cfCache.px && Date.now() - cfAt > 2000)) { cfKey = key; cfAt = Date.now(); try { cfCache = cfZones(B); } catch (e) { cfCache = null; } }   // a moving close: at most every 2 s
+    return cfCache;
+  }
+  // shown: the 2 nearest bands above and below the price, and any band that contains it
+  function cfShown(D) {
+    if (!D) return [];
+    const px = D.px, Z = D.zones, inZ = Z.filter((z) => z.lo <= px && px <= z.hi);
+    const up = Z.filter((z) => z.lo > px).sort((a, b) => a.lo - b.lo).slice(0, 2), dn = Z.filter((z) => z.hi < px).sort((a, b) => b.hi - a.hi).slice(0, 2);
+    return inZ.concat(up, dn).sort((a, b) => a.lo - b.lo);
+  }
+  let cfRects = [], cfPin = null, cfHover = null;
+  const layerCF = new IndLayer();
+  candles.attachPrimitive(layerCF);
+  layerCF.fnB = (ctx, sz) => {
+    cfRects = [];
+    if (!cfOn) return;
+    const D = cfData();
+    for (const z of cfShown(D)) {
+      const y1 = Y(z.hi), y2 = Y(z.lo);
+      if (y1 == null || y2 == null) continue;
+      let a = Math.min(y1, y2), b = Math.max(y1, y2);
+      if (b - a < 3) { const m = (a + b) / 2; a = m - 1.5; b = m + 1.5; }   // a band narrower than 3 px still shows
+      const sel = z === cfPin || z === cfHover;
+      ctx.fillStyle = `rgba(255,255,255,${(z.n >= 3 ? 0.16 : 0.08) + (sel ? 0.08 : 0)})`;
+      ctx.fillRect(0, a, sz.width, b - a);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(z.n), sz.width - 6, (a + b) / 2);
+      cfRects.push({ z, a, b });
+    }
+  };
+  const cfTip = document.createElement('div');
+  cfTip.className = 'cftip'; cfTip.hidden = true; cfTip.setAttribute('role', 'tooltip');
+  $('mainchart').parentElement.appendChild(cfTip);
+  const cfHit = (y) => { if (y == null) return null; let best = null, bd = Infinity; for (const r of cfRects) { const d = y < r.a ? r.a - y : y > r.b ? y - r.b : 0; if (d <= 8 && d < bd) { bd = d; best = r; } } return best; };   // 8 px of slack for a finger
+  function cfShow(r) {
+    if (!r) { cfTip.hidden = true; return; }
+    const z = r.z, D = cfCache, mid = Math.sqrt(z.lo * z.hi), dist = (mid / D.px - 1) * 100;
+    const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    cfTip.innerHTML = `<div class="cfh"><b class="num">${fmtP(z.lo)}〜${fmtP(z.hi)}</b><span class="num">${z.lo <= D.px && D.px <= z.hi ? 'いまの値を含む' : 'いまから ' + (dist > 0 ? '+' : '') + dist.toFixed(1) + '%'}</span></div>`
+      + `<div class="cff">${z.n} 種: ${z.fams.map((f) => CF_FAM[f]).join('・')}</div>`
+      + z.members.slice().sort((a, b) => b.p - a.p).map((m) => `<div class="cfr"><span>${CF_FAM[m.fa]}</span><span>${esc(m.lab.replace(/^フィボ /, ''))}</span><span class="num">${fmtP(m.p)}</span></div>`).join('')
+      + '<div class="cfn">重なりは描き方の一致で、勝ちやすさは検定していない</div>';
+    cfTip.hidden = false;
+    const box = cfTip.parentElement, W = box.clientWidth, H = $('mainchart').clientHeight, tw = cfTip.offsetWidth, th = cfTip.offsetHeight;
+    const top = r.b + 6 + th <= H ? r.b + 6 : Math.max(4, r.a - 6 - th);
+    cfTip.style.top = top + 'px'; cfTip.style.left = Math.max(4, Math.min(W - tw - 70, W * 0.5 - tw / 2)) + 'px';
+  }
+  main.subscribeClick((p) => {
+    if (!cfOn || !p || !p.point) return;
+    const r = cfHit(p.point.y);
+    cfPin = r ? (cfPin === r.z ? null : r.z) : null;   // tap a band: open; tap it again or outside: close
+    cfShow(cfPin ? cfRects.find((x) => x.z === cfPin) : null);
+    layerCF.redraw();
+  });
+  const cfCanHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  main.subscribeCrosshairMove((p) => {
+    if (!cfOn || !cfCanHover || cfPin) return;
+    const r = p && p.point ? cfHit(p.point.y) : null, z = r ? r.z : null;
+    if (z === cfHover) return;
+    cfHover = z; cfShow(r); layerCF.redraw();
+  });
+  $('mainchart').addEventListener('mouseleave', () => { if (!cfPin && cfHover) { cfHover = null; cfShow(null); layerCF.redraw(); } });
+  $('ind_cfZone').checked = cfOn;
+  $('ind_cfZone').addEventListener('change', (e) => {
+    cfOn = e.target.checked; cfPin = cfHover = null; cfShow(null);
+    try { localStorage.setItem(CF_LS, cfOn ? '1' : '0'); } catch (er) { /* storage may be off */ }
+    layerCF.redraw();
+  });
+  window.__mwCF = { zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects };
+
   window.__mw = { state, setAnalyst, rvLong, get OC() { return OC; }, get S() { return S; }, get calc() { return calc; }, get G() { return G; }, get mode() { return mode; }, main, low, candles, X, Y, vrvpNow, dropWS: () => { if (ws) ws.close(); }, get wsOpens() { return wsOpens; } };
   load();
 })();
