@@ -2712,7 +2712,9 @@ if (typeof module !== 'undefined') module.exports = TL;
     return M;
   }
   async function loadSnapshot() {
-    const j = await fetch('snapshot.json', { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    const get = (u) => fetch(u, { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    let j;   // ?t= past the CDN's copy (GitHub Pages keeps one for ~10 minutes); a host that refuses the query gets the plain name
+    try { j = await get('snapshot.json?t=' + Date.now()); } catch (e) { j = await get('snapshot.json'); }
     const out = {};
     if (!j.tf['1M'] && j.tf['1D']) j.tf['1M'] = monthlyFrom(j.tf['1D']);
     for (const tf of TFS) { const b = j.tf[tf] || mkBars(); out[tf] = { t: b.t.slice(), o: b.o.slice(), h: b.h.slice(), l: b.l.slice(), c: b.c.slice(), v: b.v.slice(), tb: Array.isArray(b.tb) && b.tb.length === b.t.length ? b.tb.slice() : [] }; }
@@ -2747,6 +2749,7 @@ if (typeof module !== 'undefined') module.exports = TL;
      BTC in loss), alternative.me (Fear & Greed), Binance USD-M (funding, open interest 30 days). Where the page cannot reach them, the snapshot's copy. */
   let OC = null, OCsrc = '', rvCache = null;
   const ocPairs = (L, kt, kv) => (Array.isArray(L) ? L.map((x) => [+x[kt], +x[kv]]).filter((x) => isFinite(x[0]) && isFinite(x[1])).sort((a, b) => a[0] - b[0]) : []);
+  const snapJ = () => fetchJ('snapshot.json?t=' + Math.floor(Date.now() / 60000), 8000).catch(() => fetchJ('snapshot.json', 8000));   // past the CDN's copy; a host that refuses the query gets the plain name
   async function fetchJ(url, ms) { const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), ms || 8000); try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(to); } }
   async function loadOnchain(snapOC) {
     if (snapOC) { OC = snapOC; OCsrc = 'スナップショット'; rvCache = null; return; }
@@ -2763,7 +2766,7 @@ if (typeof module !== 'undefined') module.exports = TL;
     const miss = ['rp', 'sil', 'cvdd', 'fng', 'fund', 'oi'].filter((k) => !(o[k] && o[k].length));
     let fromSnap = 0;
     if (miss.length) {   // a source that refused (the free on-chain API allows few calls an hour): the copy saved with the page
-      try { const j = await fetchJ('snapshot.json', 8000); const so = j && j.onchain; if (so) for (const k of miss) if (Array.isArray(so[k]) && so[k].length) { o[k] = so[k]; fromSnap++; } } catch (e) { /* no snapshot beside the page */ }
+      try { const j = await snapJ(); const so = j && j.onchain; if (so) for (const k of miss) if (Array.isArray(so[k]) && so[k].length) { o[k] = so[k]; fromSnap++; } } catch (e) { /* no snapshot beside the page */ }
     }
     OC = o; OCsrc = got.length || fromSnap ? 'ライブ ' + got.length + ' 種' + (fromSnap ? '、保存したコピー ' + fromSnap + ' 種' : '') : ''; rvCache = null;
   }
@@ -4239,6 +4242,15 @@ if (typeof module !== 'undefined') module.exports = TL;
   function snapTexts() {
     if (mode !== 'snapshot' || !snapInfo) { $('snapBadge').hidden = true; return; }
     const a = snapInfo.asof, ago = agoTxt(a);
+    if (altName) {   // the price comes from another exchange; the older bars and the on-chain copies from the snapshot
+      $('status').className = 'chip live';
+      $('statusText').textContent = `価格: ${altName}(10 秒ごと)`;
+      $('status').title = `Binance に繋がらないため、価格は ${altName} の公開 API から。それより前の足は ${fmtJST(a)} JST(${ago})のスナップショット`;
+      $('snapBadge').hidden = false; $('snapBadge').textContent = `価格 ${altName} · 前の足は ${ago}のスナップショット`;
+      $('bannerText').textContent = narrowB() ? `Binance に繋がらないため、価格は ${altName} から 10 秒ごとに取っています。それより前の足とオンチェーンは ${ago}のスナップショット。` : `取引所(Binance)に接続できないため、価格は ${altName} の公開 API から 10 秒ごとに取っています(BTC の現物、${altName === 'Coinbase' ? 'BTC-USD' : 'BTC-USDT'})。それより前の足とオンチェーンは ${fmtUTC(a)} UTC(日本時間 ${fmtJST(a)})、いまから ${ago}のスナップショットです(${snapInfo.source})。`;
+      return;
+    }
+    $('status').className = 'chip warn'; $('status').title = '';
     $('statusText').textContent = `スナップショット ${fmtJST(a)} JST(${ago})`;
     $('snapBadge').hidden = false; $('snapBadge').textContent = `スナップショット ${fmtJST(a)} JST · ${ago}`;
     $('bannerText').textContent = narrowB() ? `取引所に繋がらないため、${ago}のスナップショットを表示中。ライブは PC で megawhale_live.html を開くと動きます。` : `取引所に接続できないため、${fmtUTC(a)} UTC(日本時間 ${fmtJST(a)})、いまから ${ago}のスナップショットを表示しています(${snapInfo.source})。ライブ更新は、同じ内容のファイル megawhale_live.html を PC のブラウザで開くと動きます。`;
@@ -4363,19 +4375,126 @@ if (typeof module !== 'undefined') module.exports = TL;
   }
   function startPolling() { if (pollTimer || mode === 'snapshot' || mode === 'error') return; pollOnce(); pollTimer = setInterval(pollOnce, 10000); }
   function stopPolling() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
+
+  // ---------------------------------------------------------------- price from another exchange while Binance cannot be reached (BTCUSDT on the snapshot only)
+  /* Bybit, then OKX (BTC-USDT spot), then Coinbase (BTC-USD; 15m / 1h / 1D only): public candles a browser may read (CORS measured 2026-12-19;
+     OKX left out the CORS header on some of several requests at once, so it is second).
+     The bars before the snapshot's last one stay Binance's. That last bar takes the wider high / low and this exchange's close; newer bars are this exchange's,
+     their volume scaled to Binance's by the median ratio on the bars both have, taker-buy volume set to half (CVD flat there). */
+  const ALT = [
+    { name: 'Bybit', tf: { '15m': '15', '1h': '60', '4h': '240', '1D': 'D', '1W': 'W', '1M': 'M' },
+      url: (b, n) => `https://api.bybit.com/v5/market/kline?category=spot&symbol=BTCUSDT&interval=${b}&limit=${Math.min(n, 1000)}`,
+      rows: (j) => { if (!j || j.retCode !== 0 || !j.result || !Array.isArray(j.result.list)) throw new Error('bybit'); return j.result.list.map((r) => [+r[0] / 1000, +r[1], +r[2], +r[3], +r[4], +r[5]]); } },
+    { name: 'OKX', tf: { '15m': '15m', '1h': '1H', '4h': '4H', '1D': '1Dutc', '1W': '1Wutc', '1M': '1Mutc' },
+      url: (b, n) => `https://www.okx.com/api/v5/market/candles?instId=BTC-USDT&bar=${b}&limit=${Math.min(n, 300)}`,
+      rows: (j) => { if (!j || j.code !== '0' || !Array.isArray(j.data)) throw new Error('okx'); return j.data.map((r) => [+r[0] / 1000, +r[1], +r[2], +r[3], +r[4], +r[5]]); } },
+    { name: 'Coinbase', tf: { '15m': '900', '1h': '3600', '1D': '86400' },
+      url: (b) => `https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=${b}`,
+      rows: (j) => { if (!Array.isArray(j)) throw new Error('coinbase'); return j.map((r) => [+r[0], +r[3], +r[2], +r[1], +r[4], +r[5]]); } },
+  ];
+  let altTimer = null, altIdx = 0, altName = '', altAt = 0, altVr = {}, altN = {}, altBase = {}, altBusy = false;
+  function altStop() { if (altTimer) clearInterval(altTimer); altTimer = null; altName = ''; altAt = 0; altVr = {}; altN = {}; }
+  function mergeAlt(tf, rows, short) {
+    const B = S[tf], out = { ch: false, app: false, gap: false };
+    if (!B.t.length) return out;
+    rows = rows.filter((r) => r.every((x) => isFinite(x))).sort((a, b) => a[0] - b[0]);
+    const base = altBase[tf], step = TFSEC[tf];
+    const vr = altVr.v || 1, tbOk = Array.isArray(B.tb) && B.tb.length === B.t.length;
+    for (const r of rows) {
+      const [t, o, h, l, c, v0] = r, v = v0 * vr, n = B.t.length, last = B.t[n - 1];
+      if (t < base) continue;
+      if (tf === '1M' ? monthStart(t) !== t : (t - base) % step !== 0) continue;   // another exchange's bar that does not line up with Binance's
+      if (t > last) {
+        if (tf !== '1M' && t > last + step * 1.5 && short) { out.gap = true; break; }   // bars were missed: read more next time
+        B.t.push(t); B.o.push(o); B.h.push(h); B.l.push(l); B.c.push(c); B.v.push(v); if (tbOk) B.tb.push(v / 2);
+        out.ch = out.app = true; continue;
+      }
+      let k = -1;
+      for (let j = n - 1; j >= Math.max(0, n - 400); j--) if (B.t[j] === t) { k = j; break; }
+      if (k < 0) continue;
+      const nh = t === base ? Math.max(B.h[k], h) : h, nl = t === base ? Math.min(B.l[k], l) : l, nv = t === base ? Math.max(B.v[k], v) : v, no = t === base ? B.o[k] : o;
+      if (B.o[k] === no && B.h[k] === nh && B.l[k] === nl && B.c[k] === c && B.v[k] === nv) continue;
+      B.o[k] = no; B.h[k] = nh; B.l[k] = nl; B.c[k] = c; if (tbOk && t !== base) B.tb[k] = nv / 2; B.v[k] = nv;
+      out.ch = true;
+    }
+    if (out.ch) { dirty[tf] = true; if (tf === state.tf) needFull = true; }
+    return out;
+  }
+  function altRatio(rows) {   // Binance's volume over this exchange's: the median over the last 24 closed 1h bars both have
+    const H = S['1h'], base = altBase['1h'], rat = [];
+    for (const r of rows.slice().sort((a, b) => b[0] - a[0])) {
+      if (r[0] >= base || !(r[5] > 0)) continue;
+      for (let k = H.t.length - 1; k >= Math.max(0, H.t.length - 200); k--) if (H.t[k] === r[0]) { if (H.v[k] > 0) rat.push(H.v[k] / r[5]); break; }
+      if (rat.length >= 24) break;
+    }
+    rat.sort((a, b) => a - b);
+    return rat.length >= 3 ? rat[rat.length >> 1] : 1;
+  }
+  const weekStart = (t) => t - ((Math.floor(t / 86400) + 3) % 7) * 86400 - (t % 86400);   // Monday 00:00 UTC, as Binance's weekly bars
+  function deriveAlt(tf, rows1h) {   // a timeframe this exchange lacks: its bars from the 1h ones after the snapshot
+    const B = S[tf], out = { ch: false, app: false }, b1 = altBase['1h'], vr = altVr.v || 1, tbOk = Array.isArray(B.tb) && B.tb.length === B.t.length;
+    if (!B.t.length) return out;
+    for (const [t, o, h, l, c, v0] of rows1h.slice().sort((a, b) => a[0] - b[0])) {
+      if (t < b1 || ![t, o, h, l, c, v0].every((x) => isFinite(x))) continue;
+      const bt = tf === '1M' ? monthStart(t) : tf === '1W' ? weekStart(t) : t - (t % TFSEC[tf]), n = B.t.length, last = B.t[n - 1];
+      if (bt < last) continue;
+      if (bt > last) { B.t.push(bt); B.o.push(o); B.h.push(h); B.l.push(l); B.c.push(c); B.v.push(v0 * vr); if (tbOk) B.tb.push(v0 * vr / 2); out.ch = out.app = true; continue; }
+      const nh = Math.max(B.h[n - 1], h), nl = Math.min(B.l[n - 1], l);
+      if (B.h[n - 1] !== nh || B.l[n - 1] !== nl || B.c[n - 1] !== c) { B.h[n - 1] = nh; B.l[n - 1] = nl; B.c[n - 1] = c; out.ch = true; }
+    }
+    if (out.ch) { dirty[tf] = true; if (tf === state.tf) needFull = true; }
+    return out;
+  }
+  async function altTick(first) {
+    if (altBusy) return !!altName;
+    altBusy = true;
+    const seq = loadSeq;
+    try {
+      for (let k = 0; k < ALT.length; k++) {
+        const i = (altIdx + k) % ALT.length, src = ALT[i];
+        if (altName && altName !== src.name) { altVr = {}; altN = {}; }
+        const tfs = TFS.filter((tf) => src.tf[tf] && S[tf].t.length);
+        const got = await Promise.all(tfs.map((tf) => fetchJ(src.url(src.tf[tf], altN[tf] || 100), 6000).then(src.rows).catch(() => null)));
+        if (seq !== loadSeq || mode !== 'snapshot') return false;
+        if (!got[0]) continue;   // the 15m bars decide whether this exchange answers
+        let ch = false, app = false;
+        const j1 = tfs.indexOf('1h');
+        if (!('v' in altVr) && j1 >= 0 && got[j1]) altVr.v = altRatio(got[j1]);
+        if (j1 >= 0 && got[j1]) for (const tf of TFS) if (!src.tf[tf] && S[tf].t.length) { const r = deriveAlt(tf, got[j1]); ch = ch || r.ch; app = app || r.app; }
+        tfs.forEach((tf, j) => { if (!got[j]) return; const r = mergeAlt(tf, got[j], (altN[tf] || 100) < 100); ch = ch || r.ch; app = app || r.app; altN[tf] = r.gap ? 100 : 3; });
+        const q = S['15m']; lastPx = q.c[q.c.length - 1];
+        altIdx = i; altName = src.name; altAt = Date.now();
+        if (ch) scheduleRecalc(app || first);
+        snapTexts();
+        return true;
+      }
+      altName = ''; snapTexts();
+      return false;
+    } finally { altBusy = false; }
+  }
+  function altStart() {
+    altStop();
+    if (!snapInfo || state.sym !== 'BTCUSDT') return Promise.resolve(false);
+    altBase = {}; for (const tf of TFS) altBase[tf] = S[tf].t.length ? S[tf].t[S[tf].t.length - 1] : Infinity;
+    altTimer = setInterval(() => altTick(false), 10000);
+    return altTick(true);
+  }
   // a socket that stays open but silent (sleep, network change): reconnect
   setInterval(() => { if (ws && ws.readyState === 1 && Date.now() - lastMsg > 90000) { const s = ws; try { s.close(); } catch (e) { /* ignore */ } } }, 15000);
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (hiddenAt && Date.now() - hiddenAt > 60000 && (mode === 'live-ws' || mode === 'live-poll' || mode === 'offline')) TFS.forEach(resync);
+    if (hiddenAt && Date.now() - hiddenAt > 60000 && altTimer) { altN = {}; altTick(false); }
   });
 
   // ---------------------------------------------------------------- load
+  let altFirst = Promise.resolve(false);
   async function load() {
+    altFirst = Promise.resolve(false);
     const seq = ++loadSeq, sym = state.sym;
     ready = false; lastPx = null; hoverIdx = null; wsOpened = false;
-    closeWS(); stopPolling();
+    closeWS(); stopPolling(); altStop();
     setMode('loading'); overlay('データを読み込んでいます…', false); $('banner').hidden = true;
     updateHeader();
     let bars = null, snapErr = false;
@@ -4406,7 +4525,7 @@ if (typeof module !== 'undefined') module.exports = TL;
     S = bars;
     rvCache = null;
     EX = {}; EXsnap = snapInfo ? snapInfo.rvx : null;
-    if (!snapInfo) fetchJ('snapshot.json', 8000).then((j) => { if (j && j.rvx) { EXsnap = j.rvx; for (const k of Object.keys(EX)) if (EX[k] === null) delete EX[k]; if (ready && isRV()) refreshSeries(); } }).catch(() => {});   // FRED and other copies for the live page
+    if (!snapInfo) snapJ().then((j) => { if (j && j.rvx) { EXsnap = j.rvx; for (const k of Object.keys(EX)) if (EX[k] === null) delete EX[k]; if (ready && isRV()) refreshSeries(); } }).catch(() => {});   // FRED and other copies for the live page
     loadOnchain(snapInfo ? snapInfo.onchain : null).then(() => { if (seq === loadSeq && ready && isRV()) { setIndSeries(); updateBoard(); updateReadout(null); } });
     prec = precFor(S['1h'].c[S['1h'].c.length - 1]);
     computeAll();
@@ -4418,6 +4537,7 @@ if (typeof module !== 'undefined') module.exports = TL;
       $('symSel').disabled = true;
       $('banner').hidden = false;
       snapTexts();
+      altFirst = altStart();
     } else { $('symSel').disabled = false; setMode('live-poll'); startPolling(); openWS(); }   // polling runs until the socket is open
     applyTheme();
     setTf(state.tf, false);
@@ -4528,8 +4648,20 @@ if (typeof module !== 'undefined') module.exports = TL;
     if (b.disabled) return;
     b.disabled = true; b.classList.add('spin');
     const t0 = Date.now();
-    try { forceSnapshot = false; await load(); } finally { setTimeout(() => { b.disabled = false; b.classList.remove('spin'); }, Math.max(0, 700 - (Date.now() - t0))); }   // spin long enough to be seen
+    try { forceSnapshot = false; await load(); await Promise.race([altFirst, new Promise((r) => setTimeout(r, 8000))]); } finally { setTimeout(() => { b.disabled = false; b.classList.remove('spin'); }, Math.max(0, 700 - (Date.now() - t0))); }   // spin long enough to be seen
+    const px = lastPx;
+    toast(mode === 'live-ws' || mode === 'live-poll' ? `最新に更新しました(Binance)。${$('pxLast').textContent}`
+      : mode === 'snapshot' && altName ? `Binance に繋がらず、価格は ${altName} から取りました。${fmtP(px)}`
+      : mode === 'snapshot' && snapInfo ? `取引所に繋がらず、${agoTxt(snapInfo.asof)}のスナップショットです`
+      : '取引所にもスナップショットにも繋がりませんでした');
   });
+  let toastT = null;
+  function toast(msg) {   // a short line under the header after ↻, so the result is never silent
+    let el = $('mwToast');
+    if (!el) { el = document.createElement('div'); el.id = 'mwToast'; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:50;max-width:92vw;padding:6px 12px;border-radius:6px;font-size:13px;line-height:1.4;background:var(--ink,#222);color:var(--bg,#fff);opacity:0;transition:opacity .2s;pointer-events:none'; document.body.appendChild(el); }
+    el.textContent = msg; el.style.opacity = '0.92';
+    clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = '0'; }, 3500);
+  }
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (ready) applyTheme(); });
   let wasNarrow = null;   // the axis names are fewer and shorter on a narrow chart: redo them when the width crosses the line
   window.addEventListener('resize', () => { const nw = narrowB(); if (nw !== wasNarrow) { wasNarrow = nw; scaleW = 0; if (ready) { setIndSeries(); layer.redraw(); } } });
@@ -4775,7 +4907,7 @@ if (typeof module !== 'undefined') module.exports = TL;
       });
     }
     if (c2Foc) return;
-    if (!(filt ? filt === 'price' : cfOn) && !(foc && foc.kind === 'cf')) return;
+    if (!(!filt && cfOn) && !(foc && foc.kind === 'cf')) return;   // 価格の合流 shows 合流 v2 only
     const D = cfData();
     for (const z of foc ? [foc.z] : cfShown(D)) {
       const y1 = Y(z.hi), y2 = Y(z.lo);
@@ -5111,7 +5243,7 @@ if (typeof module !== 'undefined') module.exports = TL;
     if (tq) { tipTl(tq); return; }
     const q = (filt ? filt === 'price' : c2On) ? hitC2(p.point.y) : null;
     if (q) { focEnter('c2', q); return; }
-    const r = (filt ? filt === 'price' : cfOn) ? hitCf(p.point.y) : null;
+    const r = !filt && cfOn ? hitCf(p.point.y) : null;
     if (r) { focEnter('cf', r); return; }
     const d = hitDp(p.point);
     if (d) { tipDp(d); return; }
@@ -5149,7 +5281,7 @@ if (typeof module !== 'undefined') module.exports = TL;
   const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   main.subscribeCrosshairMove((p) => {
     if (!canHover || foc) return;
-    const pt = p && p.point, o = pt && (filt ? filt === 'ind' : ozOn) ? hitOz(pt) : null, q = !o && pt && (filt ? filt === 'price' : c2On) ? hitC2(pt.y) : null, r = !o && !q && pt && (filt ? filt === 'price' : cfOn) ? hitCf(pt.y) : null;
+    const pt = p && p.point, o = pt && (filt ? filt === 'ind' : ozOn) ? hitOz(pt) : null, q = !o && pt && (filt ? filt === 'price' : c2On) ? hitC2(pt.y) : null, r = !o && !q && pt && !filt && cfOn ? hitCf(pt.y) : null;
     const oz = o ? o.z : null, cz = r ? r.z : null, qz = q ? q.z : null;
     if (!o && !q && !r && pt) { const d = hitDp(pt); if (d) { tipDp(d); return; } if (dpTip) { dpTip = false; tip.hidden = true; } }
     if (oz === ozHover && cz === cfHover && qz === c2Hover) return;
@@ -5250,7 +5382,7 @@ if (typeof module !== 'undefined') module.exports = TL;
   $('ind_dpoc').checked = dpOn;
   $('ind_dpoc').addEventListener('change', (e) => { dpOn = e.target.checked; lsSet('mwlive.dpoc1', dpOn); dpTip = false; tip.hidden = true; layerDP.redraw(); });
   function dpLoad() {
-    fetchJ('snapshot.json', 8000).then((j) => {
+    snapJ().then((j) => {
       if (!j || !j.dpoc || !Array.isArray(j.dpoc.days)) return;
       DPOC = j.dpoc; dpMap = null; cfKey = '';
       layerCF.redraw(); layerDP.redraw();
@@ -5263,7 +5395,7 @@ if (typeof module !== 'undefined') module.exports = TL;
      Going to a saved tab keeps the すべて switches aside (in localStorage too, so a reload comes back to すべて as it was) and applies the tab's;
      going back to すべて (or to a filter tab) puts them back exactly. The first three cannot be removed. */
   const VT_LS = 'mwlive.tabs1', VT_STASH = 'mwlive.tabStash1', VT_KEYS = ['pane', 'flags', 'rec', 'ma', 'piv', 'rsiDiv', 'ind', 'paneB', 'divB', 'indB', 'indR', 'paneR', 'cmpR', 'indC'];
-  const VT_FIX = [['all', 'すべて', '持ち主が最後にしたスイッチの表示'], ['price', '価格の合流', 'ローソクと、線の重なり・合流 v2・日足 POC だけ(下段はそのまま)'], ['ind', '指標の合流', 'ローソクと、ダイバージェンスの重なり(正規・隠れ)とその線だけ。下段は RSI・MFI・MACD・CVD']];
+  const VT_FIX = [['all', 'すべて', '持ち主が最後にしたスイッチの表示'], ['price', '価格の合流', 'ローソクと、合流 v2・日足 POC・トレンドラインだけ(下段はそのまま)'], ['ind', '指標の合流', 'ローソクと、ダイバージェンスの重なり(正規・隠れ)とその線だけ。下段は RSI・MFI・MACD・CVD']];
   // ---------------------------------------------------------------- スマートトレンドライン / 自動ピッチフォーク (tl_core.js)
   /* Weekly and daily trendlines and pitchforks from closed bars (log price). Each line twice: through the wicks (solid) and through the closes of the
      same bars (dotted); the band between them is the close-or-wick reading. Recently broken lines faint and dashed. Daily ones not on 1W / 1M.
