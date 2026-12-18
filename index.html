@@ -290,7 +290,8 @@ body.tv-ind #tvback { display: block; }
     <summary><b>指標と表示</b> <span class="muted" id="indsumTxt"></span></summary>
     <div class="indrow" id="indrowCF">
       <span class="muted rxhead">重なり(オシレーター・コンフルエンス)</span>
-      <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA の 5 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり(構造・フィボ・POC・VWAP・SMA)</label>
+      <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA・日足POC(まだ触れていない確定日の POC)の 6 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり(構造・フィボ・POC・VWAP・SMA・日足POC)</label>
+      <label class="chk" title="日足(UTC)のフットプリント POC。1 分足の出来高を高値〜安値に配った近似。15m・1h・4h はまだ触れていない POC を上下 3 本ずつ右端まで、今日の分は点線(値は価格軸)。1D は各足の点。線か点のタップで日付・値・いまからの %。表示だけのスイッチで、線の重なりの数には切っても入ります"><input type="checkbox" id="ind_dpoc"> 日足 POC</label>
       <label class="chk" title="RSI・MFI・MACD・CVD のダイバージェンスが 3 本以内に 2 種以上そろった所(正規 ▲▼ と隠れ △▽ は別に数える)。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> ダイバージェンスの重なり(オシレーター RSI・MFI・MACD・CVD)</label>
       <label class="chk" title="指標の重なりに、隠れダイバージェンス(価格は高い安値・指標は低い安値 = 続きの形。弱気はその逆)の重なりも出す。中抜きの △ / ▽。正規とは混ぜずに別に数えます"><input type="checkbox" id="ind_oscHid"> 隠れダイバージェンスも出す</label>
       <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない</span>
@@ -4157,12 +4158,32 @@ var RX = (function () {
   /* The same definition as video/confluence/conf_map.py (find_zones), on the bars of the timeframe shown. A drawing aid, not tested for edge.
      Lines (5 kinds): structure = swing highs / lows (5 bars each side) in the last 120 bars; Fib 0.382-0.786 of the impulse (RX.bh.impulse);
      volume = POC / VAH / VAL from the capitulation low (RX.bh.capitulationVP); VWAP = anchored from the low / high wick (RX.bh.wickAnchor);
-     SMA 20 / 50 / 100 / 200 of the close. Only lines inside [0.97 x low, 1.03 x high] of the last 120 bars.
+     SMA 20 / 50 / 100 / 200 of the close; 6th kind (live page only, on 15m / 1h / 4h / 1D): daily POCs (dpoc.py, UTC days) of confirmed days
+     not touched yet (DPOC: the snapshot's touches, then the bars after it); the forming day never counts. Only lines inside [0.97 x low, 1.03 x high] of the last 120 bars.
      Bands: width w = ln(1 + 0.5 ATR14 / price) in log price; take the window [u_i, u_i + w] (starting at a line) with the most distinct kinds,
      ties -> narrower span, centre nearer the price, lower; remove its lines and repeat until fewer than 2 kinds. Order-free; bands share no line.
      Tap a band: focus = every other drawing hidden, only the lines inside the band drawn in their own shape (SMA curve, AVWAP from its anchor, the
      Fib swing and its ratio, POC / VA from the VP start, swing points). Tap again, outside, or Esc: everything back as it was. */
-  const CF_LS = 'mwlive.cf1', OZ_LS = 'mwlive.osc1', CF_FAM = { s: '構造', f: 'フィボ', v: '出来高', w: 'VWAP', m: 'SMA' };
+  const CF_LS = 'mwlive.cf1', OZ_LS = 'mwlive.osc1', CF_FAM = { s: '構造', f: 'フィボ', v: '出来高', w: 'VWAP', m: 'SMA', d: '日足POC' };
+  /* daily footprint POCs from snapshot.json (dpoc: { days: [[UTC day start, POC, first touch minute | 0]], forming: [today, POC] | null, asof }) */
+  let DPOC = null;
+  const DP_TF = { '15m': 1, '1h': 1, '4h': 1, '1D': 1 };
+  const dpDate = (t) => new Date(t * 1000).toISOString().slice(5, 10).replace('-', '/');
+  function dpocNaked(B) {   // confirmed daily POCs not touched as of the last bar of B
+    const tf = TFS.find((k) => S[k] === B);
+    if (!DPOC || !DP_TF[tf] || !B.t.length) return [];
+    const n = B.t.length, st = TFSEC[tf], T = Math.min(B.t[n - 1] + st, Date.now() / 1000);
+    let i0 = n; while (i0 > 0 && B.t[i0 - 1] + st > DPOC.asof) i0--;   // bars ending after the snapshot: touches it could not see
+    const out = [];
+    for (const d of DPOC.days) {
+      if (d[0] + 86400 > T || (d[2] && d[2] < T)) continue;
+      let j = i0; while (j < n && B.t[j] < d[0] + 86400) j++;
+      let hit = false;
+      for (; j < n; j++) if (B.l[j] <= d[1] && d[1] <= B.h[j]) { hit = true; break; }
+      if (!hit) out.push(d);
+    }
+    return out;
+  }
   const NOTE_ED = '重なりは描き方の一致で、勝ちやすさは検定していない';
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v === '1'; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { /* storage may be off */ } };
@@ -4190,6 +4211,7 @@ var RX = (function () {
     if (vp) { add(vp.poc, 'v', 'POC', { vp }); add(vp.vah, 'v', 'VAH', { vp }); add(vp.val, 'v', 'VAL', { vp }); }
     for (const [side, lab] of [['low', 'AVWAP 安値から'], ['high', 'AVWAP 高値から']]) { const x = RX.bh.wickAnchor(B, side); if (x) { const k = RX.lastIdx(x.line); if (k >= 0) add(x.line[k], 'w', lab, { line: x.line, i0: x.i0, side }); } }
     for (const k of [20, 50, 100, 200]) if (n >= k) { let s = 0; for (let i = n - k; i < n; i++) s += c[i]; add(s / k, 'm', 'SMA' + k, { k }); }
+    for (const d of dpocNaked(B)) add(d[1], 'd', '日足POC ' + dpDate(d[0]), { t0: d[0] });
     const w = Math.log(1 + tol / px), lpx = Math.log(px);
     let pts = items.map(([p, fa, lab, ref]) => ({ u: Math.log(p), p, fa, lab, ref })).sort((a, b) => a.u - b.u || (a.fa < b.fa ? -1 : a.fa > b.fa ? 1 : 0) || (a.lab < b.lab ? -1 : a.lab > b.lab ? 1 : 0));
     const zones = [];
@@ -4378,6 +4400,12 @@ var RX = (function () {
       } else if (m.fa === 's') {   // swing point and its level to the right
         dot(R.i, m.p, 3.5, false);
         hline(m.p, R.i, [], 0.55, 1);
+      } else if (m.fa === 'd') {   // daily POC: over its own UTC day (thicker), then on to the right edge
+        const y = Y(m.p), xa = X(tIdx(R.t0) - 0.5), xb = X(tIdx(R.t0 + 86400) - 0.5);
+        if (y != null && xb != null) {
+          ctx.strokeStyle = WH(0.95); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(Math.max(0, xa == null ? 0 : xa), y); ctx.lineTo(xb, y); ctx.stroke();
+          ctx.strokeStyle = WH(0.7); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Math.max(0, xb), y); ctx.lineTo(sz.width, y); ctx.stroke();
+        }
       }
       L.push({ y: Y(m.p), t: `${tag} ${fmtP(m.p)}` });
     }
@@ -4570,7 +4598,9 @@ var RX = (function () {
     const o = ozOn || solo ? hitOz(p.point) : null;
     if (o) { focEnter('oz', o); return; }
     const r = cfOn || solo ? hitCf(p.point.y) : null;
-    if (r) focEnter('cf', r);
+    if (r) { focEnter('cf', r); return; }
+    const d = hitDp(p.point);
+    if (d) tipDp(d); else if (dpTip) { dpTip = false; tip.hidden = true; }
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && foc) focExit(); });
   const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -4578,6 +4608,7 @@ var RX = (function () {
     if (!canHover || foc) return;
     const pt = p && p.point, o = pt && (ozOn || solo) ? hitOz(pt) : null, r = !o && pt && (cfOn || solo) ? hitCf(pt.y) : null;
     const oz = o ? o.z : null, cz = r ? r.z : null;
+    if (!o && !r && pt) { const d = hitDp(pt); if (d) { tipDp(d); return; } if (dpTip) { dpTip = false; tip.hidden = true; } }
     if (oz === ozHover && cz === cfHover) return;
     ozHover = oz; cfHover = cz;
     if (o) tipOz(o); else tipCf(r);
@@ -4598,7 +4629,88 @@ var RX = (function () {
     layer.redraw(); layerLow.redraw(); layerCF.redraw();
   }
   $('btnSolo').addEventListener('click', () => setSolo(!solo));
-  window.__mwCF = { get solo() { return solo; }, setSolo, zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
+  // ---------------------------------------------------------------- 日足 POC (display only; the overlap counts it whatever this switch says)
+  /* 15m / 1h / 4h: the untouched daily POCs, the nearest 3 above and 3 below the price, white from their day to the right edge; today's (forming)
+     dotted with its value on the price axis only. 1D: a small dot at each candle's POC (today's hollow). Tap a line or dot: date, value, % from now. */
+  let dpOn = lsGet('mwlive.dpoc1', false), dpRects = [], dpTip = false, dpPL = null, dpPLkey = '', dpMap = null;
+  const layerDP = new IndLayer();
+  candles.attachPrimitive(layerDP);
+  function dpSyncPL() {   // the forming POC's price-axis label (a price line with no line), out of the draw call
+    const B = S && S[state.tf], f = DPOC && DPOC.forming;
+    const want = dpOn && !solo && f && state.tf !== '1D' && DP_TF[state.tf] && B && B.t.length && B.t[B.t.length - 1] >= f[0] ? f[1] : null;
+    const key = String(want);
+    if (key === dpPLkey) return;
+    dpPLkey = key;
+    setTimeout(() => {
+      if (dpPL) { candles.removePriceLine(dpPL); dpPL = null; }
+      if (want != null) dpPL = candles.createPriceLine({ price: want, color: 'rgba(209,212,220,0.8)', lineWidth: 1, lineStyle: 1, lineVisible: false, axisLabelVisible: true, axisLabelColor: '#9598a1', axisLabelTextColor: '#131722', title: '' });
+    }, 0);
+  }
+  layerDP.fnB = (ctx, sz) => {
+    dpRects = [];
+    dpSyncPL();
+    const tf = state.tf, B = S && S[tf];
+    if (!dpOn || solo || !DPOC || !DP_TF[tf] || !ready || !B || !B.c.length) return;
+    const n = B.c.length, px = B.c[n - 1], f = DPOC.forming;
+    if (tf === '1D') {
+      if (!dpMap) dpMap = new Map(DPOC.days.map((d) => [d[0], d]));
+      const vr = main.timeScale().getVisibleLogicalRange(); if (!vr) return;
+      ctx.fillStyle = WH(0.85); ctx.strokeStyle = WH(0.85); ctx.lineWidth = 1;
+      for (let i = Math.max(0, Math.floor(vr.from)); i <= Math.min(n - 1, Math.ceil(vr.to)); i++) {
+        const today = f && B.t[i] === f[0], d = today ? [f[0], f[1], 0, 1] : dpMap.get(B.t[i]);
+        if (!d) continue;
+        const x = Xc(i), y = Y(d[1]); if (x == null || y == null) continue;
+        ctx.beginPath(); ctx.arc(x, y, today ? 2.2 : 1.8, 0, Math.PI * 2); if (today) ctx.stroke(); else ctx.fill();
+        dpRects.push({ dot: true, x, y, d });
+      }
+      return;
+    }
+    const nk = dpocNaked(B);
+    const up = nk.filter((d) => d[1] > px).sort((a, b) => a[1] - b[1]).slice(0, 3), dn = nk.filter((d) => d[1] <= px).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    ctx.lineWidth = 1;
+    for (const d of up.concat(dn)) {
+      const y = Y(d[1]), x0 = X(tIdx(d[0]) - 0.5); if (y == null) continue;
+      const xa = Math.max(0, x0 == null ? 0 : x0), yy = Math.round(y) + 0.5;
+      ctx.strokeStyle = WH(0.75); ctx.beginPath(); ctx.moveTo(xa, yy); ctx.lineTo(sz.width, yy); ctx.stroke();
+      dpRects.push({ x0: xa, y, d });
+    }
+    if (f && B.t[n - 1] >= f[0]) {
+      const y = Y(f[1]), x0 = X(tIdx(f[0]) - 0.5);
+      if (y != null) {
+        const xa = Math.max(0, x0 == null ? 0 : x0), yy = Math.round(y) + 0.5;
+        ctx.strokeStyle = WH(0.6); ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(xa, yy); ctx.lineTo(sz.width, yy); ctx.stroke(); ctx.setLineDash([]);
+        dpRects.push({ x0: xa, y, d: [f[0], f[1], 0, 1] });
+      }
+    }
+  };
+  function hitDp(pt) {
+    if (!dpOn || solo || FOC.on || !pt) return null;
+    let best = null, bd = Infinity;
+    for (const r of dpRects) {
+      const dd = r.dot ? Math.hypot(pt.x - r.x, pt.y - r.y) : (pt.x >= r.x0 - 6 ? Math.abs(pt.y - r.y) : Infinity);
+      if (dd <= (r.dot ? 9 : 7) && dd < bd) { bd = dd; best = r; }
+    }
+    return best;
+  }
+  function tipDp(r) {   // date, value, % from now
+    const B = S[state.tf], px = B.c[B.c.length - 1], d = r.d, pc = (d[1] / px - 1) * 100;
+    tip.innerHTML = `<div class="cfh"><b>日足 POC${d[3] ? ' 形成中' : ''}</b><span class="num">${dpDate(d[0])}</span></div>`
+      + `<div class="cfr"><span>値</span><span class="num">${fmtP(d[1])}</span></div><div class="cfr"><span>いまから</span><span class="num">${(pc > 0 ? '+' : '') + pc.toFixed(1)}%</span></div>`;
+    dpTip = true;
+    place(r.y - 6, r.y + 6, r.dot ? r.x : null);
+  }
+  $('ind_dpoc').checked = dpOn;
+  $('ind_dpoc').addEventListener('change', (e) => { dpOn = e.target.checked; lsSet('mwlive.dpoc1', dpOn); dpTip = false; tip.hidden = true; layerDP.redraw(); });
+  $('btnSolo').addEventListener('click', () => layerDP.redraw());
+  function dpLoad() {
+    fetchJ('snapshot.json', 8000).then((j) => {
+      if (!j || !j.dpoc || !Array.isArray(j.dpoc.days)) return;
+      DPOC = j.dpoc; dpMap = null; cfKey = '';
+      layerCF.redraw(); layerDP.redraw();
+    }).catch(() => { /* no snapshot beside the page */ });
+  }
+  dpLoad(); setInterval(dpLoad, 15 * 60 * 1000);
+  window.__mwCF = { get solo() { return solo; }, setSolo, dpoc: () => DPOC, setDpoc: (x) => { DPOC = x; cfKey = ''; layerCF.redraw(); layerDP.redraw(); }, dpNaked: (tf) => dpocNaked(S[tf || state.tf]), dpRects: () => dpRects, zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
     osc: (tf, nc) => { const B = S[tf || state.tf]; return ozCalc(B, nc == null ? B.c.length : nc); }, ozHindsight, oz: () => ozData(), get foc() { return foc; },
     focState: () => ({ on: FOC.on, ser: [...FOC.ser].map((s) => s.options().visible), pls: [...FOC.pls].map((pl) => { const o = pl.options(); return [o.lineVisible, o.axisLabelVisible]; }), mk: candles.markers().length }) };
 
