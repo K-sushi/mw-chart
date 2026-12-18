@@ -303,8 +303,10 @@ body.tv-ind #tvback { display: block; }
     <div class="indrow" id="indrowCF">
       <span class="muted rxhead">重なり(オシレーター・コンフルエンス)</span>
       <label class="chk" title="15 の要素(形・出来高・平均・暦・キリ番の 5 つの軸)が、いまの値 ±15% のどこで重なるか。軸の中は最大、軸の重みは −ln(覆う割合)。軸を丸ごとずらした偶然 200 回と比べた上位 3 つ(右端の 1・2・3)。偶然でこれ以上が 5% 未満の帯は白い枠(一度そうなったら 20% 未満の間は残す)。閉じた足で計算。帯をタップで根拠"><input type="checkbox" id="ind_cf15"> 合流 v2(15 要素)</label>
-      <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA・日足POC(まだ触れていない確定日の POC)の 6 種類の線が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり(構造・フィボ・POC・VWAP・SMA・日足POC)</label>
+      <label class="chk" title="構造(スイング)・フィボ・出来高(POC・VA)・VWAP・SMA・日足POC(まだ触れていない確定日の POC)の 8 種類の線(トレンドライン・ピッチフォーク中央を含む)が、0.5×ATR(対数の幅)の中で 2 種以上重なる帯。いまの値の上下 2 つずつ。帯をタップかホバーで中身"><input type="checkbox" id="ind_cfZone"> 線の重なり(構造・フィボ・POC・VWAP・SMA・日足POC)</label>
       <label class="chk" title="日足(UTC)のフットプリント POC。1 分足の出来高を高値〜安値に配った近似。15m・1h・4h はまだ触れていない POC を上下 3 本ずつ右端まで、今日の分は点線(値は価格軸)。1D は各足の点。線か点のタップで日付・値・いまからの %。表示だけのスイッチで、線の重なりの数には切っても入ります"><input type="checkbox" id="ind_dpoc"> 日足 POC</label>
+      <label class="chk" title="週足(長期)と日足のトレンドライン。確定した足のスイング 2 点を結び、終値が越えていない線から触れた回数の多いものを週足は上下 1 本ずつ、日足は 2 本ずつ。ヒゲで結んだ線(実線)と同じ足の終値で結んだ線(点線)の間の帯が解釈の揺らぎ。最近割れた線は薄い破線。線のタップで値"><input type="checkbox" id="ind_tl"> トレンドライン(週足・日足)</label>
+      <label class="chk" title="週足と日足の自動ピッチフォーク。直近 3 つのスイングで引く。中央線はヒゲ基準(実線)と終値基準(点線)、間が揺らぎ。線のタップで値"><input type="checkbox" id="ind_pf"> ピッチフォーク(週足・日足)</label>
       <label class="chk" title="RSI・MFI・MACD・CVD のダイバージェンスが 3 本以内に 2 種以上そろった所(正規 ▲▼ と隠れ △▽ は別に数える)。確定した足(ピボットの右 5 本が閉じた足)から出し、あとで動きません。足の下 ▲ = 強気、上 ▼ = 弱気。タップで中身と、その指標だけを下段に"><input type="checkbox" id="ind_oscZone"> ダイバージェンスの重なり(オシレーター RSI・MFI・MACD・CVD)</label>
       <label class="chk" title="指標の重なりに、隠れダイバージェンス(価格は高い安値・指標は低い安値 = 続きの形。弱気はその逆)の重なりも出す。中抜きの △ / ▽。正規とは混ぜずに別に数えます"><input type="checkbox" id="ind_oscHid"> 隠れダイバージェンスも出す</label>
       <span class="muted cfnote">重なりは描き方の一致で、勝ちやすさは検定していない。合流 v2 は軸を丸ごとずらした偶然 200 回と比べた(勝ちやすさは検定していない)</span>
@@ -2392,6 +2394,129 @@ if (typeof module !== 'undefined') module.exports = CF15;
 
 </script>
 <script>
+/* スマートトレンドライン: weekly (long term) and daily trendlines found automatically, with the close-or-wick ambiguity kept as a band.
+   Closed bars only (the forming bar never counts). Log price (a straight line on a log chart).
+   1. Pivots: swing lows / highs with K bars each side (weekly K = 3 over the last 260 weeks, daily K = 5 over the last 365 days).
+   2. Every pair of pivots of one side (lows = support, highs = resistance), at least minGap bars apart, gives two lines:
+        ヒゲ line through the two wicks (low / high), 終値 line through the two closes of the same bars.
+   3. A line stands while no close has crossed it by more than tol since its first anchor (tol = 0.25 x ATR14 / price, in log);
+      wicks may cross (counted as pierces). The pair is kept if at least one of its two lines stands.
+   4. Touches = pivots of that side from the first anchor on whose wick is within tol of the ヒゲ line or whose close is within tol of the 終値 line.
+      Score = touches + 0.3 ln(span) - 0.3 pierces + 0.5 x (how recent the last touch is). Best first; a line whose value now is within 2 tol of one
+      already taken (same side) is dropped. Weekly: 1 support + 1 resistance, daily: 2 + 2. Lines more than 50 % from the price are left out.
+   Each line: value(t) = exp(y0 + k (t - t0)) for unix seconds t, so it can be drawn on any timeframe. A drawing aid; not tested for edge. */
+const TL = (function () {
+  const OPT = { W: { K: 3, look: 260, minGap: 8, per: 604800, keep: 1, recent: 8, name: '週足' }, D: { K: 5, look: 365, minGap: 10, per: 86400, keep: 2, recent: 10, name: '日足' } };
+  function pivots(h, l, K, lo, hi) {
+    const H = [], L = [];
+    for (let i = Math.max(lo, K); i < hi - K; i++) {
+      let mx = -Infinity, mn = Infinity;
+      for (let j = i - K; j <= i + K; j++) { if (h[j] > mx) mx = h[j]; if (l[j] < mn) mn = l[j]; }
+      if (h[i] === mx) H.push(i);
+      if (l[i] === mn) L.push(i);
+    }
+    return [H, L];
+  }
+  function atrAt(h, l, c, n, last) {
+    let a = null;
+    for (let i = 1; i <= last; i++) { const tr = Math.max(h[i] - l[i], Math.abs(h[i] - c[i - 1]), Math.abs(l[i] - c[i - 1])); a = a == null ? tr : (a * (n - 1) + tr) / n; }
+    return a;
+  }
+  /* B: bars of the source timeframe (t, o, h, l, c), src 'W' | 'D'. Returns lines. */
+  function find(B, src) {
+    const O = OPT[src], nc = B.t.length - 1;   // closed bars 0..nc-1
+    if (nc < 40) return [];
+    const h = B.h, l = B.l, c = B.c, t = B.t, lo0 = Math.max(0, nc - O.look);
+    const [Hs, Ls] = pivots(h, l, O.K, lo0, nc);
+    const px = c[nc - 1], tol = 0.25 * atrAt(h, l, c, 14, nc - 1) / px, lpx = Math.log(px);
+    const out = [];
+    for (const side of ['sup', 'res']) {
+      const P = side === 'sup' ? Ls : Hs, wk = side === 'sup' ? l : h, sg = side === 'sup' ? 1 : -1, cand = [];
+      for (let x = 0; x < P.length; x++) for (let y = x + 1; y < P.length; y++) {
+        const a = P[x], b = P[y];
+        if (b - a < O.minGap) continue;
+        const L = {};
+        for (const [bs, arr] of [['w', wk], ['c', c]]) {
+          const ya = Math.log(arr[a]), k = (Math.log(arr[b]) - ya) / (b - a);
+          let brk = -1, pierce = 0;
+          for (let i = a + 1; i < nc; i++) {
+            const yl = ya + k * (i - a);
+            if (sg * (Math.log(c[i]) - yl) < -tol) { brk = i; break; }   // a close beyond the line: broken
+            if (sg * (Math.log(wk[i]) - yl) < -tol) pierce++;
+          }
+          if (brk < 0 || (brk > b && brk >= nc - O.recent)) L[bs] = { ya, k, pierce, brk };   // standing, or broken in the last few bars (after its second anchor)
+        }
+        if (!L.w && !L.c) continue;
+        const broken = !((L.w && L.w.brk < 0) || (L.c && L.c.brk < 0));   // both lines broken = a recent break
+        if (!broken) { if (L.w && L.w.brk >= 0) delete L.w; if (L.c && L.c.brk >= 0) delete L.c; }
+        let touch = 0, last = a;
+        for (const j of P) {
+          if (j < a) continue;
+          const tw = L.w && Math.abs(Math.log(wk[j]) - (L.w.ya + L.w.k * (j - a))) <= tol, tc = L.c && Math.abs(Math.log(c[j]) - (L.c.ya + L.c.k * (j - a))) <= tol;
+          if (tw || tc) { touch++; last = j; }
+        }
+        const ref = L.w || L.c, now = ref.ya + ref.k * (nc - 1 - a);
+        if (Math.abs(now - lpx) > Math.log(2)) continue;
+        const pierce = Math.min(L.w ? L.w.pierce : 1e9, L.c ? L.c.pierce : 1e9);
+        cand.push({ a, b, L, touch, last, now, broken, score: touch + 0.3 * Math.log(b - a) - 0.3 * pierce + 0.5 * (last - lo0) / Math.max(1, nc - lo0) });
+      }
+      cand.sort((p, q) => q.score - p.score);
+      const taken = [], tb = [];
+      for (const z of cand) {
+        const T = z.broken ? tb : taken;
+        if (T.length >= (z.broken ? 1 : O.keep)) continue;
+        if (T.some((q) => Math.abs(q.now - z.now) < 2 * tol)) continue;
+        T.push(z);
+      }
+      taken.push(...tb);
+      for (const z of taken) {
+        const mk = (q) => (q ? { t0: t[z.a], y0: q.ya, k: q.k / O.per, pierce: q.pierce } : null);
+        out.push({ src, name: O.name, side, broken: z.broken, tbrk: z.broken ? t[Math.min(...[z.L.w, z.L.c].filter(Boolean).map((q) => q.brk))] : null, ta: t[z.a], tb: t[z.b], tl: t[z.last], touch: z.touch, score: z.score, tol, w: mk(z.L.w), c: mk(z.L.c),
+          pa: { w: wk[z.a], c: c[z.a] }, pb: { w: wk[z.b], c: c[z.b] } });
+      }
+    }
+    return out;
+  }
+  /* Automatic Andrews pitchfork. Swings: pivots with pfK bars each side (weekly 2, daily 3), alternating high / low (of two in a row keep the more
+     extreme; a bar that is both, as an outside bar: high first if it closed down). The last three swings P0, P1, P2 on different bars whose two legs
+     are each at least 2 x ATR14 (else one step back). Median line from P0 through the middle of P1-P2; tines through P1 and P2, parallel (log price).
+     Wick version (highs / lows) and close version (closes of the same bars); the band between the two medians is the ambiguity. */
+  const PFK = { W: 2, D: 3 };
+  function pitchfork(B, src) {
+    const O = OPT[src], nc = B.t.length - 1;
+    if (nc < 40) return null;
+    const h = B.h, l = B.l, c = B.c, o = B.o, t = B.t, lo0 = Math.max(0, nc - O.look);
+    const [Hs, Ls] = pivots(h, l, PFK[src], lo0, nc);
+    const sw = Hs.map((i) => [i, 1]).concat(Ls.map((i) => [i, -1])).sort((p, q) => p[0] - q[0] || (c[p[0]] < o[p[0]] ? q[1] - p[1] : p[1] - q[1]));
+    const z = [];
+    for (const v of sw) {
+      const q = z[z.length - 1];
+      if (q && q[1] === v[1]) { if (v[1] > 0 ? h[v[0]] > h[q[0]] : l[v[0]] < l[q[0]]) z[z.length - 1] = v; }
+      else z.push(v);
+    }
+    const atr = atrAt(h, l, c, 14, nc - 1), px = ([i, k]) => (k > 0 ? h[i] : l[i]);
+    for (let e = z.length - 1; e >= 2; e--) {
+      const p0 = z[e - 2], p1 = z[e - 1], p2 = z[e];
+      if (!(p0[0] < p1[0] && p1[0] < p2[0])) continue;
+      if (Math.abs(px(p1) - px(p0)) < 2 * atr || Math.abs(px(p2) - px(p1)) < 2 * atr) continue;
+      const mk = (get) => {
+        const y0 = Math.log(get(p0)), y1 = Math.log(get(p1)), y2 = Math.log(get(p2)), im = (p1[0] + p2[0]) / 2, ym = (y1 + y2) / 2, k = (ym - y0) / (im - p0[0]);
+        const line = (i0, yv) => ({ t0: t[i0], y0: yv, k: k / O.per });
+        return { med: line(p0[0], y0), a: line(p1[0], y1), b: line(p2[0], y2) };
+      };
+      return { src, name: O.name, dir: p0[1] > 0 ? 'down' : 'up', pts: [p0, p1, p2].map(([i, k]) => ({ t: t[i], w: px([i, k]), c: c[i], hi: k > 0 })),
+        w: mk(px), c: mk(([i]) => c[i]) };
+    }
+    return null;
+  }
+  const value = (q, t) => Math.exp(q.y0 + q.k * (t - q.t0));
+  const label = (L, bs) => `${L.name} ${L.side === 'sup' ? '支持線' : '抵抗線'}(${bs === 'w' ? 'ヒゲ' : '終値'})`;
+  return { OPT, find, pitchfork, value, label, pivots };
+})();
+if (typeof module !== 'undefined') module.exports = TL;
+
+</script>
+<script>
 /* MegaWhale chart system: data (Binance public REST + WebSocket, or a bundled snapshot where the page may not reach other hosts), state, chart, board. */
 (function () {
   'use strict';
@@ -2733,28 +2858,36 @@ if (typeof module !== 'undefined') module.exports = CF15;
   /* Focus mode (線の重なり / 指標の重なり): every series, price line and marker of the main chart is registered here so that a tap on a band or an
      oscillator overlap can hide all of it and then put every one back exactly as it was (changes made by the app meanwhile are kept, not lost). */
   const FOC = { on: false, ser: new Set(), pls: new Set() };
+  /* Quiet chart: no names or values written on the main chart (line titles, axis boxes, marker texts, drawn labels). A tap on a line, a marker
+     or where a label would be shows its name and value. QR collects, each frame, the texts the main layer would have written. */
+  const QUIET = true;
+  let QR = null;
+  const qPush = (t, x, y, row) => { if (QR && t != null && String(t).trim()) QR.push({ t: String(t), x, y, row: !!row }); };
+  const qOpt = (o) => { const x = Object.assign({}, o); delete x.title; if (x.lastValueVisible) x.lastValueVisible = false; return x; };
   const focHidePL = (pl) => { const o = pl.options(); pl.__st = { lineVisible: o.lineVisible, axisLabelVisible: o.axisLabelVisible }; pl.__ap({ lineVisible: false, axisLabelVisible: false }); };
   function focSer(s, keep) {
     const cp = s.createPriceLine.bind(s), rp = s.removePriceLine.bind(s), sm = s.setMarkers.bind(s);
     s.createPriceLine = (o) => {
+      let lab = null;
+      if (QUIET && o) { lab = { t: o.title || '', p: o.price }; o = Object.assign({}, o, { title: '', axisLabelVisible: false }); }
       const pl = cp(o), ap = pl.applyOptions.bind(pl);
-      pl.__ap = ap; pl.__st = null;
-      pl.applyOptions = (x) => { if (FOC.on && pl.__st && x) { x = Object.assign({}, x); for (const k of ['lineVisible', 'axisLabelVisible']) if (k in x) { pl.__st[k] = x[k]; delete x[k]; } } ap(x); };
+      pl.__ap = ap; pl.__st = null; pl.__lab = lab;
+      pl.applyOptions = (x) => { if (QUIET && lab && x) { x = Object.assign({}, x); if ('title' in x) { lab.t = x.title; delete x.title; } if ('price' in x) lab.p = x.price; delete x.axisLabelVisible; } if (FOC.on && pl.__st && x) { x = Object.assign({}, x); for (const k of ['lineVisible', 'axisLabelVisible']) if (k in x) { pl.__st[k] = x[k]; delete x[k]; } } ap(x); };
       FOC.pls.add(pl); if (FOC.on) focHidePL(pl);
       return pl;
     };
     s.removePriceLine = (pl) => { FOC.pls.delete(pl); rp(pl); };
     s.__sm = sm; s.__mk = [];
-    s.setMarkers = (m) => { s.__mk = m; if (!FOC.on) sm(m); };
+    s.setMarkers = (m) => { if (QUIET && m) { s.__mkT = m.filter((x) => x.text); m = m.map((x) => (x.text ? Object.assign({}, x, { text: '' }) : x)); } s.__mk = m; if (!FOC.on) sm(m); };
     if (keep) return s;
     const ap = s.applyOptions.bind(s);
     s.__ap = ap;
-    s.applyOptions = (x) => { if (FOC.on && x && 'visible' in x) { x = Object.assign({}, x); s.__vis = x.visible; delete x.visible; } ap(x); };
+    s.applyOptions = (x) => { if (QUIET && x && ('title' in x || x.lastValueVisible)) { x = Object.assign({}, x); if ('title' in x) { s.__t = x.title; delete x.title; } if (x.lastValueVisible) x.lastValueVisible = false; } if (FOC.on && x && 'visible' in x) { x = Object.assign({}, x); s.__vis = x.visible; delete x.visible; } ap(x); };
     FOC.ser.add(s);
     if (FOC.on) { s.__vis = s.options().visible; ap({ visible: false }); }
     return s;
   }
-  for (const f of ['addLineSeries', 'addHistogramSeries', 'addAreaSeries', 'addBaselineSeries', 'addBarSeries']) { const o = main[f].bind(main); main[f] = (opt) => focSer(o(opt)); }
+  for (const f of ['addLineSeries', 'addHistogramSeries', 'addAreaSeries', 'addBaselineSeries', 'addBarSeries']) { const o = main[f].bind(main); main[f] = (opt) => { const s = focSer(o(QUIET && opt ? qOpt(opt) : opt)); s.__t = opt && opt.title; return s; }; }
   { const rs = main.removeSeries.bind(main); main.removeSeries = (s) => { FOC.ser.delete(s); rs(s); }; }
   let fitRecent = true;
   const FIT_N = 80;
@@ -2816,9 +2949,16 @@ if (typeof module !== 'undefined') module.exports = CF15;
       const me = this;
       this.fnB = null; this.fnT = null;
       this._pv = [
-        { zOrder: () => 'bottom', renderer: () => ({ draw: (t) => { if (FOC.on && !me.foc) return; t.useMediaCoordinateSpace((s) => me.fnB && me.fnB(s.context, s.mediaSize)); } }) },   // focus mode: only the focus layer draws
-        { zOrder: () => 'top', renderer: () => ({ draw: (t) => { if (FOC.on && !me.foc) return; t.useMediaCoordinateSpace((s) => me.fnT && me.fnT(s.context, s.mediaSize)); } }) },
+        { zOrder: () => 'bottom', renderer: () => ({ draw: (t) => { if (FOC.on && !me.foc) return; t.useMediaCoordinateSpace((s) => me.run(me.fnB, s, true)); } }) },   // focus mode: only the focus layer draws
+        { zOrder: () => 'top', renderer: () => ({ draw: (t) => { if (FOC.on && !me.foc) return; t.useMediaCoordinateSpace((s) => me.run(me.fnT, s, false)); } }) },
       ];
+    }
+    run(fn, s, first) {   // a quiet layer: what it would write is kept (for a tap), not drawn
+      if (!this.quiet) { if (fn) fn(s.context, s.mediaSize); return; }
+      if (first) this.rec = [];
+      const ctx = s.context; QR = this.rec;
+      ctx.fillText = function (t, x, y) { const w = this.measureText(String(t)).width, al = this.textAlign; qPush(t, al === 'right' || al === 'end' ? x - w / 2 : al === 'center' ? x : x + w / 2, y - 4); };
+      try { if (fn) fn(ctx, s.mediaSize); } finally { delete ctx.fillText; QR = null; }
     }
     attached(p) { this.req = p.requestUpdate; }
     detached() {}
@@ -2827,6 +2967,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
     redraw() { if (this.req) this.req(); }
   }
   const layer = new IndLayer(), layerLow = new IndLayer();
+  layer.quiet = QUIET;
   candles.attachPrimitive(layer);
   wt1S.attachPrimitive(layerLow);
   // logicalToCoordinate returns 0 for a non-integer index, so interpolate between the two neighbouring bars
@@ -3000,6 +3141,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
     return c;
   }
   const label = (ctx, text, x, y, col, align) => {
+    if (QUIET) { qPush(text, x, y - 4); return; }
     ctx.font = FONT; ctx.textAlign = align || 'right';
     const w = ctx.measureText(text).width, x0 = align === 'left' ? x : x - w;
     ctx.fillStyle = RGBA(css('--surface'), 0.88); ctx.fillRect(x0 - 2, y - 9, w + 4, 12);
@@ -3101,6 +3243,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
      (4 on a narrow chart, fewer on a short one), nearest to the close first; a name that repeats on the same side of the close (six 'Liquidity'
      lines above) is written once, at the nearest line; boxes that would overlap are moved apart and joined to their line by a short tick. */
   function drawNames(ctx, size, list, px) {
+    if (QUIET) { for (const o of list) qPush(`${o.title} ${fmtP(o.p)}`, 0, Y(o.p), true); return; }
     const nar = narrowB(), h = size.height, gap = 16, K = Math.max(3, Math.min(nar ? 4 : 10, Math.floor(h / 34)));
     const seen = new Set(), pick = [];
     for (const o of list.slice().sort((a, b) => Math.abs(a.p - px) - Math.abs(b.p - px))) {
@@ -4404,7 +4547,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
      ties -> narrower span, centre nearer the price, lower; remove its lines and repeat until fewer than 2 kinds. Order-free; bands share no line.
      Tap a band: focus = every other drawing hidden, only the lines inside the band drawn in their own shape (SMA curve, AVWAP from its anchor, the
      Fib swing and its ratio, POC / VA from the VP start, swing points). Tap again, outside, or Esc: everything back as it was. */
-  const CF_LS = 'mwlive.cf1', OZ_LS = 'mwlive.osc1', CF_FAM = { s: '構造', f: 'フィボ', v: '出来高', w: 'VWAP', m: 'SMA', d: '日足POC' };
+  const CF_LS = 'mwlive.cf1', OZ_LS = 'mwlive.osc1', CF_FAM = { s: '構造', f: 'フィボ', v: '出来高', w: 'VWAP', m: 'SMA', d: '日足POC', t: 'トレンドライン', p: 'ピッチフォーク' };
   /* daily footprint POCs from snapshot.json (dpoc: { days: [[UTC day start, POC, first touch minute | 0]], forming: [today, POC] | null, asof }) */
   let DPOC = null;
   const DP_TF = { '15m': 1, '1h': 1, '4h': 1, '1D': 1 };
@@ -4466,6 +4609,11 @@ if (typeof module !== 'undefined') module.exports = CF15;
     for (const [side, lab] of [['low', 'AVWAP 安値から'], ['high', 'AVWAP 高値から']]) { const x = RX.bh.wickAnchor(B, side); if (x) { const k = RX.lastIdx(x.line); if (k >= 0) add(x.line[k], 'w', lab, { line: x.line, i0: x.i0, side }); } }
     for (const k of [20, 50, 100, 200]) if (n >= k) { let s = 0; for (let i = n - k; i < n; i++) s += c[i]; add(s / k, 'm', 'SMA' + k, { k }); }
     for (const d of dpocNaked(B)) add(d[1], 'd', '日足POC ' + dpDate(d[0]), { t0: d[0] });
+    { const D = tlData(), tN = B.t[n - 1];   // the standing trendlines and the pitchfork medians: their value at the last bar (wick and close lines both)
+      if (D) {
+        for (const L of D.tl) if (!L.broken) for (const bs of ['w', 'c']) if (L[bs]) add(TL.value(L[bs], tN), 't', TL.label(L, bs), { L, q: L[bs], t0: L.ta });
+        for (const P of D.pf) for (const bs of ['w', 'c']) add(TL.value(P[bs].med, tN), 'p', `${P.name}ピッチフォーク(${bs === 'w' ? 'ヒゲ' : '終値'})`, { P, q: P[bs].med, t0: P.pts[0].t });
+      } }
     const w = Math.log(1 + tol / px), lpx = Math.log(px);
     let pts = items.map(([p, fa, lab, ref]) => ({ u: Math.log(p), p, fa, lab, ref })).sort((a, b) => a.u - b.u || (a.fa < b.fa ? -1 : a.fa > b.fa ? 1 : 0) || (a.lab < b.lab ? -1 : a.lab > b.lab ? 1 : 0));
     const zones = [];
@@ -4615,7 +4763,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
         ctx.fillStyle = WH((z.strong ? 0.18 : 0.06) + (c2Foc || z === c2Hover ? 0.06 : 0));
         ctx.fillRect(0, a, sz.width, b - a);
         if (z.strong) { ctx.strokeStyle = WH(0.9); ctx.lineWidth = 1.5; ctx.strokeRect(0.75, a, sz.width - 1.5, b - a); }
-        if (!foc) { ctx.fillStyle = WH(0.85); ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(q + 1), sz.width - 20, (a + b) / 2); }
+        if (!foc && !QUIET) { ctx.fillStyle = WH(0.85); ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(q + 1), sz.width - 20, (a + b) / 2); }
         c2Rects.push({ z, a, b, rank: q + 1 });
       });
     }
@@ -4629,7 +4777,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
       if (b - a < 3) { const m = (a + b) / 2; a = m - 1.5; b = m + 1.5; }   // a band narrower than 3 px still shows
       ctx.fillStyle = WH((z.n >= 3 ? 0.16 : 0.08) + (foc || z === cfHover ? 0.08 : 0));
       ctx.fillRect(0, a, sz.width, b - a);
-      if (!foc) { ctx.fillStyle = WH(0.55); ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(z.n), sz.width - 6, (a + b) / 2); }
+      if (!foc && !QUIET) { ctx.fillStyle = WH(0.55); ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(z.n), sz.width - 6, (a + b) / 2); }
       cfRects.push({ z, a, b });
     }
   };
@@ -4637,6 +4785,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
   // right-end labels that do not overlap
   function rightLabels(ctx, sz, L) {
     L = L.filter((x) => x.y != null && isFinite(x.y)).sort((a, b) => a.y - b.y);
+    if (QUIET) { const seen = new Set(); L = L.filter((x) => { const k = x.t + '|' + Math.round(x.y / 13); if (seen.has(k)) return false; seen.add(k); return true; }); }
     for (let i = 1; i < L.length; i++) if (L[i].y - L[i - 1].y < 13) L[i].y = L[i - 1].y + 13;
     ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (const x of L) { const w = ctx.measureText(x.t).width; ctx.fillStyle = 'rgba(19,23,34,0.85)'; ctx.fillRect(sz.width - w - 10, x.y - 7, w + 8, 14); ctx.fillStyle = x.c || WH(0.85); ctx.fillText(x.t, sz.width - 6, x.y); }
@@ -4671,6 +4820,8 @@ if (typeof module !== 'undefined') module.exports = CF15;
       } else if (m.fa === 's') {   // swing point and its level to the right
         dot(R.i, m.p, 3.5, false);
         hline(m.p, R.i, [], 0.55, 1);
+      } else if (m.fa === 't' || m.fa === 'p') {   // trendline / pitchfork median from its first anchor
+        tlPath(ctx, sz, R.q, R.t0, WH(0.9), 1.5, m.lab.includes('終値') ? [3, 3] : []);
       } else if (m.fa === 'd') {   // daily POC: over its own UTC day (thicker), then on to the right edge
         const y = Y(m.p), xa = X(tIdx(R.t0) - 0.5), xb = X(tIdx(R.t0 + 86400) - 0.5);
         if (y != null && xb != null) {
@@ -4678,7 +4829,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
           ctx.strokeStyle = WH(0.7); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Math.max(0, xb), y); ctx.lineTo(sz.width, y); ctx.stroke();
         }
       }
-      L.push({ y: Y(m.p), t: `${tag} ${fmtP(m.p)}` });
+      L.push({ y: Y(m.p), t: QUIET ? (m.fa === 'd' ? '日足POC' : m.fa === 'w' ? 'AVWAP' : m.fa === 't' || m.fa === 'p' ? m.lab.replace(/ .*/, '') : tag) : `${tag} ${fmtP(m.p)}` });
     }
     rightLabels(ctx, sz, L);
   }
@@ -4693,7 +4844,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
       ctx.strokeStyle = WH(0.85); ctx.lineWidth = 1.25; ctx.setLineDash(DASH[CF15.GROUP[f]] || []);
       ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(sz.width, y); ctx.stroke(); ctx.setLineDash([]);
       if ((f === 'swing4' || f === 'eqHL') && ref) for (const j of [ref.j, ref.j2]) { if (j == null) continue; const x = Xc(j); if (x == null) continue; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.strokeStyle = WH(0.9); ctx.lineWidth = 1.5; ctx.stroke(); }
-      L.push({ y, t: `${c2Lab(f, lab)} ${fmtP(p)}` });
+      L.push({ y, t: QUIET ? (f === 'round' ? 'キリ番' : c2Lab(f, lab)) : `${c2Lab(f, lab)} ${fmtP(p)}` });
     }
     rightLabels(ctx, sz, L);
   }
@@ -4721,7 +4872,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
       const x = Xc(z.k), py = Y(z.dir > 0 ? B.l[z.k] : B.h[z.k]);
       if (x == null || py == null || x < -20 || x > sz.width + 20) continue;
       const slot = z.k + '|' + z.dir, q = used.get(slot) || 0; used.set(slot, q + 1);
-      const y = z.dir > 0 ? py + 11 + 13 * q : py - 11 - 13 * q, t = (z.hid ? (z.dir > 0 ? '△' : '▽') : (z.dir > 0 ? '▲' : '▼')) + z.n;   // hidden: outlined
+      const y = z.dir > 0 ? py + 11 + 13 * q : py - 11 - 13 * q, t = (z.hid ? (z.dir > 0 ? '△' : '▽') : (z.dir > 0 ? '▲' : '▼')) + (QUIET ? '' : z.n);   // hidden: outlined
       ctx.globalAlpha = z.n >= 3 || foc || z === ozHover ? 1 : 0.55;
       ctx.fillStyle = z.dir > 0 ? up : dn; ctx.textBaseline = z.dir > 0 ? 'top' : 'bottom';
       ctx.fillText(t, x, y + (z.dir > 0 ? -5 : 5));
@@ -4769,8 +4920,8 @@ if (typeof module !== 'undefined') module.exports = CF15;
     if (focCv.width !== Math.round(W * dpr) || focCv.height !== Math.round(H * dpr)) { focCv.width = Math.round(W * dpr); focCv.height = Math.round(H * dpr); focCv.style.width = W + 'px'; focCv.style.height = H + 'px'; }
     const ctx = focCv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    if (foc && foc.kind === 'cf') { focMsg.textContent = '帯の根拠の線だけを表示中 · タップで元に戻る'; return; }
-    if (foc && foc.kind === 'c2') { focMsg.textContent = '合流 v2 の根拠だけを表示中 · 軸を丸ごとずらした偶然 200 回と比べた(勝ちやすさは検定していない) · タップで元に戻る'; return; }
+    if (foc && foc.kind === 'cf') { focMsg.textContent = QUIET ? '' : '帯の根拠の線だけを表示中 · タップで元に戻る'; return; }
+    if (foc && foc.kind === 'c2') { focMsg.textContent = QUIET ? '' : '合流 v2 の根拠だけを表示中 · 軸を丸ごとずらした偶然 200 回と比べた(勝ちやすさは検定していない) · タップで元に戻る'; return; }
     focMsg.textContent = '';
     const R = ozData();
     if (!R) return;
@@ -4886,7 +5037,8 @@ if (typeof module !== 'undefined') module.exports = CF15;
     cfHover = ozHover = c2Hover = null;
     hideOthers();
     focLow.hidden = false;
-    if (kind === 'cf') tipCf(r); else if (kind === 'c2') tipC2(r); else tipOz(r);
+    tip.hidden = true; qTip = dpTip = false;
+    if (!QUIET) { if (kind === 'cf') tipCf(r); else if (kind === 'c2') tipC2(r); else tipOz(r); }   // quiet: the evidence is drawn, nothing written
     layer.redraw(); layerLow.redraw(); layerCF.redraw();
     drawLowFocus();
   }
@@ -4902,13 +5054,44 @@ if (typeof module !== 'undefined') module.exports = CF15;
     if (foc) { focExit(); return; }   // any tap while focused (the band, the mark or elsewhere) puts everything back
     const o = (filt ? filt === 'ind' : ozOn) ? hitOz(p.point) : null;
     if (o) { focEnter('oz', o); return; }
+    const tq = hitTl(p.point);   // a thin line is a precise target: before the full-width bands
+    if (tq) { tipTl(tq); return; }
     const q = (filt ? filt === 'price' : c2On) ? hitC2(p.point.y) : null;
     if (q) { focEnter('c2', q); return; }
     const r = (filt ? filt === 'price' : cfOn) ? hitCf(p.point.y) : null;
     if (r) { focEnter('cf', r); return; }
     const d = hitDp(p.point);
-    if (d) tipDp(d); else if (dpTip) { dpTip = false; tip.hidden = true; }
+    if (d) { tipDp(d); return; }
+    const g = qHit(p.point, p);
+    if (g) { qTipShow(g, p.point); return; }
+    if (dpTip || qTip) { dpTip = qTip = false; tip.hidden = true; }
   });
+  /* quiet chart: the nearest price line, line series (at the tapped bar), marker or written label to the tap */
+  let qTip = false;
+  function qHit(pt, p) {
+    if (!QUIET || FOC.on) return null;
+    let best = null, bd = 12;
+    const cand = (t, d, v) => { if (t && d < bd) { bd = d; best = { t, v }; } };
+    for (const pl of FOC.pls) { const L = pl.__lab; if (!L || !L.t || pl.options().lineVisible === false) continue; const y = Y(L.p); if (y != null) cand(L.t, Math.abs(y - pt.y), L.p); }
+    if (p.seriesData) for (const [s, d] of p.seriesData) {
+      if (!s.__t || !FOC.ser.has(s) || s.options().visible === false || !d) continue;
+      const v = d.value != null ? d.value : d.close; if (v == null) continue;
+      const y = s.priceToCoordinate(v); if (y != null) cand(s.__t, Math.abs(y - pt.y), v);
+    }
+    const B = S[state.tf];
+    if (candles.__mkT && p.time != null) for (const m of candles.__mkT) {
+      if (m.time !== p.time) continue;
+      const i = B.t.indexOf(m.time); if (i < 0) continue;
+      const y = m.position === 'aboveBar' ? Y(B.h[i]) - 12 : m.position === 'belowBar' ? Y(B.l[i]) + 12 : Y(B.c[i]);
+      if (y != null) cand(m.text, Math.abs(y - pt.y) * 0.5, null);
+    }
+    for (const r of layer.rec || []) cand(r.t, r.row ? Math.abs(r.y - pt.y) : Math.hypot(r.x - pt.x, r.y - pt.y) * 0.5, null);
+    return best;
+  }
+  function qTipShow(g, pt) {
+    tip.innerHTML = `<div class="cfh"><b>${esc(g.t)}</b>${g.v != null ? `<span class="num">${fmtP(g.v)}</span>` : ''}</div>`;
+    place(pt.y - 12, pt.y + 12, pt.x); qTip = true; dpTip = false;
+  }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && foc) focExit(); });
   const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   main.subscribeCrosshairMove((p) => {
@@ -4918,7 +5101,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
     if (!o && !q && !r && pt) { const d = hitDp(pt); if (d) { tipDp(d); return; } if (dpTip) { dpTip = false; tip.hidden = true; } }
     if (oz === ozHover && cz === cfHover && qz === c2Hover) return;
     ozHover = oz; cfHover = cz; c2Hover = qz;
-    if (o) tipOz(o); else if (q) tipC2(q); else tipCf(r);
+    if (!QUIET) { if (o) tipOz(o); else if (q) tipC2(q); else tipCf(r); }
     layerCF.redraw();
   });
   $('mainchart').addEventListener('mouseleave', () => { if (!foc && (cfHover || ozHover || c2Hover)) { cfHover = ozHover = c2Hover = null; tip.hidden = true; layerCF.redraw(); } });
@@ -4935,6 +5118,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
     cfHover = ozHover = c2Hover = null; tip.hidden = true;
     layer.redraw(); layerLow.redraw(); layerCF.redraw();
     if (typeof layerDP !== 'undefined') layerDP.redraw();
+    if (typeof layerTL !== 'undefined') layerTL.redraw();
     if (filt === 'ind') drawLowFocus();
   }
   const setSolo = (v) => setFilt(v ? 'price' : null);
@@ -5027,6 +5211,97 @@ if (typeof module !== 'undefined') module.exports = CF15;
      going back to すべて (or to a filter tab) puts them back exactly. The first three cannot be removed. */
   const VT_LS = 'mwlive.tabs1', VT_STASH = 'mwlive.tabStash1', VT_KEYS = ['pane', 'flags', 'rec', 'ma', 'piv', 'rsiDiv', 'ind', 'paneB', 'divB', 'indB', 'indR', 'paneR', 'cmpR', 'indC'];
   const VT_FIX = [['all', 'すべて', '持ち主が最後にしたスイッチの表示'], ['price', '価格の合流', 'ローソクと、線の重なり・合流 v2・日足 POC だけ(下段はそのまま)'], ['ind', '指標の合流', 'ローソクと、ダイバージェンスの重なり(正規・隠れ)とその線だけ。下段は RSI・MFI・MACD・CVD']];
+  // ---------------------------------------------------------------- スマートトレンドライン / 自動ピッチフォーク (tl_core.js)
+  /* Weekly and daily trendlines and pitchforks from closed bars (log price). Each line twice: through the wicks (solid) and through the closes of the
+     same bars (dotted); the band between them is the close-or-wick reading. Recently broken lines faint and dashed. Daily ones not on 1W / 1M.
+     No names written: a tap on a line gives its name, the two values now and the touches. */
+  let tlOn = lsGet('mwlive.tl1', true), pfOn = lsGet('mwlive.pf1', false), tlMemo = { k: '', v: null }, tlSeg = [];
+  function tlData() {
+    if (typeof TL === 'undefined' || !S['1W'] || !S['1D']) return null;
+    const W = S['1W'], D = S['1D'], k = W.t.length + '|' + D.t.length + '|' + D.t[D.t.length - 1];
+    if (k !== tlMemo.k) {
+      let v = null;
+      try { v = { tl: TL.find(W, 'W').concat(TL.find(D, 'D')), pf: [TL.pitchfork(W, 'W'), TL.pitchfork(D, 'D')].filter(Boolean) }; } catch (e) { v = null; }
+      tlMemo = { k, v };
+    }
+    return tlMemo.v;
+  }
+  const tlTimeAt = (i) => { const T = S[state.tf].t, n = T.length, st = TFSEC[state.tf]; if (i >= n - 1) return T[n - 1] + (i - (n - 1)) * st; if (i <= 0) return T[0] + i * st; const a = Math.floor(i); return T[a] + (i - a) * (T[a + 1] - T[a]); };
+  function tlPts(q, t0, sz) {   // points of a log-price line from time t0 to the right edge of the chart
+    const vr = main.timeScale().getVisibleLogicalRange(); if (!vr) return [];
+    const iEnd = vr.to + 2, i0 = Math.max(tIdx(t0), vr.from - 2), out = [];
+    if (i0 > iEnd) return out;
+    for (let k = 0; k <= 60; k++) { const i = i0 + (iEnd - i0) * k / 60, x = X(i), y = Y(TL.value(q, tlTimeAt(i))); if (x != null && y != null) out.push([x, y]); }
+    return out;
+  }
+  function tlPath(ctx, sz, q, t0, col, w, dash) {
+    const P = tlPts(q, t0, sz); if (P.length < 2) return P;
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath(); P.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); ctx.setLineDash([]);
+    return P;
+  }
+  function tlBand(ctx, A, Bp, col) { if (A.length < 2 || Bp.length < 2) return; ctx.fillStyle = col; ctx.beginPath(); A.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); for (let k = Bp.length - 1; k >= 0; k--) ctx.lineTo(Bp[k][0], Bp[k][1]); ctx.closePath(); ctx.fill(); }
+  const tlShow = (w) => !foc && (filt ? filt === 'price' : w);
+  const layerTL = new IndLayer();
+  layerTL.foc = true;   // its own rule: off in a focus, on in 価格の合流
+  candles.attachPrimitive(layerTL);
+  layerTL.fnB = (ctx, sz) => {
+    tlSeg = [];
+    const D = (tlShow(tlOn) || tlShow(pfOn)) && S && S[state.tf] && TFSEC[state.tf] ? tlData() : null;
+    if (!D) return;
+    const lowTf = state.tf !== '1W' && state.tf !== '1M';
+    if (tlShow(tlOn)) for (const L of D.tl) {
+      if (L.src === 'D' && !lowTf) continue;
+      const col = L.side === 'sup' ? '38,166,154' : '239,83,80', a = L.broken ? 0.4 : 0.9, w = L.src === 'W' ? 2 : 1.25;
+      const pw = L.w ? tlPts(L.w, L.ta, sz) : [], pc = L.c ? tlPts(L.c, L.ta, sz) : [];
+      tlBand(ctx, pw, pc, `rgba(${col},${L.broken ? 0.05 : 0.12})`);
+      if (L.w) tlPath(ctx, sz, L.w, L.ta, `rgba(${col},${a})`, w, L.broken ? [6, 4] : []);
+      if (L.c) tlPath(ctx, sz, L.c, L.ta, `rgba(${col},${a})`, w, [3, 3]);
+      tlSeg.push({ kind: 'tl', L, P: pw.length ? pw : pc, P2: pc });
+    }
+    if (tlShow(pfOn)) for (const P of D.pf) {
+      if (P.src === 'D' && !lowTf) continue;
+      const col = P.src === 'W' ? '179,157,219' : '255,183,77', w = P.src === 'W' ? 1.6 : 1.1, t0 = P.pts[0].t;
+      const mw = tlPts(P.w.med, t0, sz), mc = tlPts(P.c.med, t0, sz), ta = tlPts(P.w.a, P.pts[1].t, sz), tb = tlPts(P.w.b, P.pts[2].t, sz);
+      tlBand(ctx, mw, mc, `rgba(${col},0.14)`);
+      tlPath(ctx, sz, P.w.med, t0, `rgba(${col},0.9)`, w, []); tlPath(ctx, sz, P.c.med, t0, `rgba(${col},0.9)`, w, [3, 3]);
+      tlPath(ctx, sz, P.w.a, P.pts[1].t, `rgba(${col},0.6)`, 1, []); tlPath(ctx, sz, P.w.b, P.pts[2].t, `rgba(${col},0.6)`, 1, []);
+      const xy = P.pts.map((q) => [X(tIdx(q.t)), Y(q.w)]);
+      if (xy.every(([x, y]) => x != null && y != null)) {
+        ctx.strokeStyle = `rgba(${col},0.4)`; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(xy[1][0], xy[1][1]); ctx.lineTo(xy[2][0], xy[2][1]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = `rgba(${col},1)`; for (const [x, y] of xy) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); }
+      }
+      tlSeg.push({ kind: 'pf', P, P1: mw, P2: mc, ta, tb });
+    }
+  };
+  const segD = (pts, pt) => { let d = Infinity; for (let k = 1; k < pts.length; k++) { const [x0, y0] = pts[k - 1], [x1, y1] = pts[k]; if (pt.x < Math.min(x0, x1) - 2 || pt.x > Math.max(x0, x1) + 2) continue; const t = x1 === x0 ? 0 : (pt.x - x0) / (x1 - x0); d = Math.min(d, Math.abs(y0 + t * (y1 - y0) - pt.y)); } return d; };
+  function hitTl(pt) {
+    if (!pt || foc) return null;
+    let best = null, bd = 10;
+    for (const g of tlSeg) for (const P of g.kind === 'tl' ? [g.P, g.P2] : [g.P1, g.P2, g.ta, g.tb]) { const d = segD(P || [], pt); if (d < bd) { bd = d; best = g; } }
+    return best;
+  }
+  function tipTl(g) {
+    const B = S[state.tf], tN = B.t[B.t.length - 1], px = B.c[B.c.length - 1], pc = (v) => { const d = (v / px - 1) * 100; return (d > 0 ? '+' : '') + d.toFixed(1) + '%'; };
+    const row = (a, v) => `<div class="cfr"><span>${a}</span><span class="num">${fmtP(v)} ${pc(v)}</span></div>`;
+    let h;
+    if (g.kind === 'tl') {
+      const L = g.L, dd = (t) => fmtUTC(t).slice(0, 10);
+      h = `<div class="cfh"><b>${L.name}${L.side === 'sup' ? '支持線' : '抵抗線'}${L.broken ? '(割れ)' : ''}</b><span class="num">${L.touch} 点</span></div>`
+        + (L.w ? row('ヒゲ', TL.value(L.w, tN)) : '') + (L.c ? row('終値', TL.value(L.c, tN)) : '')
+        + `<div class="cfr cfp"><span>起点</span><span class="num">${dd(L.ta)} · ${dd(L.tb)}</span></div>`;
+    } else {
+      const P = g.P;
+      h = `<div class="cfh"><b>${P.name}ピッチフォーク</b><span>${P.dir === 'up' ? '上向き' : '下向き'}</span></div>`
+        + row('中央(ヒゲ)', TL.value(P.w.med, tN)) + row('中央(終値)', TL.value(P.c.med, tN)) + row('外側', TL.value(P.w.a, tN)) + row('外側', TL.value(P.w.b, tN));
+    }
+    tip.innerHTML = h;
+    const pt = g.P ? null : null; void pt;
+    place(40, 60, null); qTip = true; dpTip = false;
+  }
+  for (const [id, get, set] of [['ind_tl', () => tlOn, (v) => { tlOn = v; lsSet('mwlive.tl1', v); }], ['ind_pf', () => pfOn, (v) => { pfOn = v; lsSet('mwlive.pf1', v); }]]) {
+    $(id).checked = get();
+    $(id).addEventListener('change', (e) => { set(e.target.checked); tip.hidden = true; layerTL.redraw(); });
+  }
   const jcopy = (x) => JSON.parse(JSON.stringify(x));
   let vtabs = [], vcur = 'all', vEdit = null, vPress = null, vSkipClick = false;
   try { vtabs = (JSON.parse(localStorage.getItem(VT_LS) || '[]') || []).filter((x) => x && x.id && x.name && x.st); } catch (e) { vtabs = []; }
@@ -5034,19 +5309,20 @@ if (typeof module !== 'undefined') module.exports = CF15;
   const stashGet = () => { try { return JSON.parse(localStorage.getItem(VT_STASH) || 'null'); } catch (e) { return null; } };
   const stashSet = (x) => { try { if (x) localStorage.setItem(VT_STASH, JSON.stringify(x)); else localStorage.removeItem(VT_STASH); } catch (e) { /* storage may be off */ } };
   function vtCapture() {
-    const st = { analyst: state.analyst, cf: cfOn, oz: ozOn, ozH: ozHid, c2: c2On, dp: dpOn };
+    const st = { analyst: state.analyst, cf: cfOn, oz: ozOn, ozH: ozHid, c2: c2On, dp: dpOn, tl: tlOn, pf: pfOn };
     for (const k of VT_KEYS) st[k] = jcopy(state[k]);
     return st;
   }
   function vtApply(st) {
     for (const k of VT_KEYS) if (k in st) state[k] = jcopy(st[k]);
     for (const [id, k, set] of [['ind_cfZone', 'cf', (v) => { cfOn = v; lsSet(CF_LS, v); }], ['ind_oscZone', 'oz', (v) => { ozOn = v; lsSet(OZ_LS, v); }], ['ind_oscHid', 'ozH', (v) => { ozHid = v; lsSet('mwlive.oscH1', v); }],
-      ['ind_cf15', 'c2', (v) => { c2On = v; lsSet('mwlive.cf15', v); }], ['ind_dpoc', 'dp', (v) => { dpOn = v; lsSet('mwlive.dpoc1', v); }]]) if (typeof st[k] === 'boolean') { set(st[k]); $(id).checked = st[k]; }
+      ['ind_cf15', 'c2', (v) => { c2On = v; lsSet('mwlive.cf15', v); }], ['ind_dpoc', 'dp', (v) => { dpOn = v; lsSet('mwlive.dpoc1', v); }],
+      ['ind_tl', 'tl', (v) => { tlOn = v; lsSet('mwlive.tl1', v); }], ['ind_pf', 'pf', (v) => { pfOn = v; lsSet('mwlive.pf1', v); }]]) if (typeof st[k] === 'boolean') { set(st[k]); $(id).checked = st[k]; }
     focExit(); cfHover = ozHover = c2Hover = null; tip.hidden = true;
     if (st.analyst && st.analyst !== state.analyst) { if (ready) setAnalyst(st.analyst); else { state.analyst = st.analyst; syncChecks(); } }
     else { syncChecks(); refreshSeries(); }
     save();
-    layer.redraw(); layerLow.redraw(); layerCF.redraw(); layerDP.redraw();
+    layer.redraw(); layerLow.redraw(); layerCF.redraw(); layerDP.redraw(); layerTL.redraw();
   }
   function vtGo(id) {
     if (id === vcur) return;
@@ -5108,7 +5384,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) vtBox.addEventListener(ev, () => clearTimeout(vPress));
   { const st = stashGet(); if (st) { vtApply(st); stashSet(null); } }   // closed while in a saved tab: back to すべて as it was
   vtRender();
-  window.__mwCF = { get solo() { return !!filt; }, setSolo, setFilt, get filt() { return filt; }, vt: { go: vtGo, get cur() { return vcur; }, tabs: () => vtabs, capture: vtCapture, stash: stashGet }, c2: () => c2Data(), c2Rects: () => c2Rects, dpoc: () => DPOC, setDpoc: (x) => { DPOC = x; cfKey = ''; layerCF.redraw(); layerDP.redraw(); }, dpNaked: (tf) => dpocNaked(S[tf || state.tf]), dpRects: () => dpRects, zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
+  window.__mwCF = { get solo() { return !!filt; }, setSolo, setFilt, get filt() { return filt; }, vt: { go: vtGo, get cur() { return vcur; }, tabs: () => vtabs, capture: vtCapture, stash: stashGet }, tl: tlData, tlSeg: () => tlSeg, qrec: () => layer.rec || [], qHit: (x, y) => qHit({ x, y }, {}), c2: () => c2Data(), c2Rects: () => c2Rects, dpoc: () => DPOC, setDpoc: (x) => { DPOC = x; cfKey = ''; layerCF.redraw(); layerDP.redraw(); }, dpNaked: (tf) => dpocNaked(S[tf || state.tf]), dpRects: () => dpRects, zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
     osc: (tf, nc) => { const B = S[tf || state.tf]; return ozCalc(B, nc == null ? B.c.length : nc); }, ozHindsight, oz: () => ozData(), get foc() { return foc; },
     focState: () => ({ on: FOC.on, ser: [...FOC.ser].map((s) => s.options().visible), pls: [...FOC.pls].map((pl) => { const o = pl.options(); return [o.lineVisible, o.axisLabelVisible]; }), mk: candles.markers().length }) };
 
