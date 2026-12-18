@@ -75,6 +75,12 @@ details.indbox > summary .muted { font-size: 13px; }
 .cftip .cfn { color: var(--muted); font-size: 11px; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
 .refbtn { font: inherit; font-size: 14px; line-height: 1; color: var(--muted); background: transparent; border: 0; border-radius: 6px; width: 26px; height: 26px; padding: 0; margin-left: 4px; cursor: pointer; vertical-align: middle; }
 .refbtn:hover { color: var(--ink); }
+.vtabs { display: flex; gap: 4px; align-items: center; overflow-x: auto; white-space: nowrap; scrollbar-width: none; margin: 4px 0; }
+.vtabs::-webkit-scrollbar { display: none; }
+.vtabs button { flex: none; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 5px; padding: 2px 9px; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.vtabs button[aria-selected="true"] { color: var(--accent); border-color: var(--accent); }
+.vtabs .vted { display: inline-flex; gap: 4px; align-items: center; flex: none; }
+.vtabs .vted input { font: inherit; font-size: 12px; width: 120px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
 .solobtn { font: inherit; font-size: 12.5px; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px; margin-left: 6px; cursor: pointer; vertical-align: middle; }
 .solobtn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .refbtn:disabled { cursor: default; opacity: .6; }
@@ -256,13 +262,19 @@ body.tv-ind #tvback { display: block; }
   #tvbar #btnSolo { padding: 0 7px; }
 }
 
+/* view tabs: one thin row under the toolbar, scrolls sideways on a phone */
+#viewTabs { flex: none; margin: 0; padding: 3px 6px; gap: 4px; background: #131722; border-bottom: 1px solid var(--line); }
+#viewTabs button { height: 24px; padding: 0 10px; font-size: 12px; border-color: #363a45; border-radius: 4px; }
+#viewTabs button[aria-selected="true"] { color: #2962ff; border-color: #2962ff; }
+
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
     <div>
-      <h1><span id="anaTitle">MegaWhale チャート</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span><button type="button" class="refbtn" id="btnRefresh" title="更新" aria-label="更新">↻</button><button type="button" class="solobtn" id="btnSolo" aria-pressed="false" title="線の重なりと指標(ダイバージェンス)の重なりだけを表示。もう一度押すと元の表示">重なり</button></h1>
+      <h1><span id="anaTitle">MegaWhale チャート</span> <span class="chip" id="status" role="status"><i></i><span id="statusText">読み込み中</span></span><button type="button" class="refbtn" id="btnRefresh" title="更新" aria-label="更新">↻</button></h1>
+      <div class="vtabs" id="viewTabs" role="tablist" aria-label="表示の組"></div>
       <p class="sub" id="anaSub">MegaWhale が動画で使う指標の組み合わせ(公開されている定義からの再実装)を、実際の足の上に重ねて見る画面です。時間軸ごとに、彼が出している指標の組み合わせから始まります。</p>
       <p class="disc" id="anaDisc" role="note">未検証の表示です。検定では優位なし。売買の助言ではありません。</p>
       <div class="anarow"><div class="seg" role="group" aria-label="分析者" id="anaseg"><button type="button" data-an="mw">MegaWhale</button><button type="button" data-an="bh">BitcoinHyper</button><button type="button" data-an="rv">Crypto Rover</button><button type="button" data-an="cc">Crypto Currently</button></div></div>
@@ -4578,11 +4590,11 @@ if (typeof module !== 'undefined') module.exports = CF15;
     if (key !== ozKey) { ozKey = key; try { ozCache = ozCalc(B, nc); } catch (e) { ozCache = null; } }
     return ozCache;
   }
-  const ozShown = (R) => (R ? R.zones.filter((z) => z.k >= S[state.tf].c.length - 120 && (ozHid || !z.hid)) : []);
+  const ozShown = (R) => (R ? R.zones.filter((z) => z.k >= S[state.tf].c.length - 120 && (ozHid || filt === 'ind' || !z.hid)) : []);
   const ozLabel = (z) => (z.hid ? '隠れの' : '') + (z.dir > 0 ? '強気' : '弱気');
 
   // ---------------------------------------------------------------- drawing, taps, focus
-  let cfRects = [], ozRects = [], cfHover = null, ozHover = null, foc = null, solo = false;   // solo = the 重なり button: only the overlaps, every other layer hidden   // foc = { kind: 'cf' | 'oz', z, key }
+  let cfRects = [], ozRects = [], cfHover = null, ozHover = null, foc = null, filt = null;   // filt = the view tab 価格の合流 ('price') or 指標の合流 ('ind'): only those layers, every other one hidden   // foc = { kind: 'cf' | 'oz', z, key }
   const layerCF = new IndLayer();
   layerCF.foc = true;   // still drawn in focus mode
   candles.attachPrimitive(layerCF);
@@ -4592,7 +4604,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
     cfRects = []; c2Rects = [];
     if (foc && foc.kind === 'oz') return;
     const c2Foc = foc && foc.kind === 'c2';
-    if (c2Foc || (!foc && (c2On || solo))) {   // 合流 v2: light fill, the strong ones framed and denser, rank 1-3 at the right
+    if (c2Foc || (!foc && (filt ? filt === 'price' : c2On))) {   // 合流 v2: light fill, the strong ones framed and denser, rank 1-3 at the right
       const R = c2Data();
       if (R) R.zones.forEach((z, q) => {
         if (c2Foc && z !== foc.z) return;
@@ -4608,7 +4620,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
       });
     }
     if (c2Foc) return;
-    if (!cfOn && !solo && !(foc && foc.kind === 'cf')) return;
+    if (!(filt ? filt === 'price' : cfOn) && !(foc && foc.kind === 'cf')) return;
     const D = cfData();
     for (const z of foc ? [foc.z] : cfShown(D)) {
       const y1 = Y(z.hi), y2 = Y(z.lo);
@@ -4740,7 +4752,8 @@ if (typeof module !== 'undefined') module.exports = CF15;
       drawLowFocus();
       return;
     }
-    if (ozOn || solo) drawOzMarks(ctx, sz); else ozRects = [];
+    if (filt ? filt === 'ind' : ozOn) drawOzMarks(ctx, sz); else ozRects = [];
+    if (filt === 'ind') drawLowFocus();
   };
 
   // the lower pane in focus: covered; for an oscillator overlap, only its indicators, stacked, with the two pivots joined
@@ -4751,16 +4764,18 @@ if (typeof module !== 'undefined') module.exports = CF15;
   const focCv = focLow.querySelector('canvas'), focMsg = focLow.querySelector('.focmsg');
   focLow.addEventListener('click', () => focExit());
   function drawLowFocus() {
-    if (!foc) return;
+    if (!foc && filt !== 'ind') return;
     const W = focLow.clientWidth, H = focLow.clientHeight, dpr = window.devicePixelRatio || 1;
     if (focCv.width !== Math.round(W * dpr) || focCv.height !== Math.round(H * dpr)) { focCv.width = Math.round(W * dpr); focCv.height = Math.round(H * dpr); focCv.style.width = W + 'px'; focCv.style.height = H + 'px'; }
     const ctx = focCv.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    if (foc.kind === 'cf') { focMsg.textContent = '帯の根拠の線だけを表示中 · タップで元に戻る'; return; }
-    if (foc.kind === 'c2') { focMsg.textContent = '合流 v2 の根拠だけを表示中 · 軸を丸ごとずらした偶然 200 回と比べた(勝ちやすさは検定していない) · タップで元に戻る'; return; }
+    if (foc && foc.kind === 'cf') { focMsg.textContent = '帯の根拠の線だけを表示中 · タップで元に戻る'; return; }
+    if (foc && foc.kind === 'c2') { focMsg.textContent = '合流 v2 の根拠だけを表示中 · 軸を丸ごとずらした偶然 200 回と比べた(勝ちやすさは検定していない) · タップで元に戻る'; return; }
     focMsg.textContent = '';
-    const R = ozData(), z = foc.z, col = css(z.dir > 0 ? '--up' : '--down');
+    const R = ozData();
     if (!R) return;
+    const z = foc ? foc.z : { inds: OZ_IND.map((x) => x[0]).filter((id) => R.ser[id]), members: ozShown(R).flatMap((q) => q.members) };   // 指標の合流: every overlap indicator, the divergences shown
+    if (!z.inds.length) return;
     const ts = main.timeScale(), vr = ts.getVisibleLogicalRange(), n = R.nc;
     if (!vr) return;
     const i0 = Math.max(0, Math.floor(vr.from)), i1 = Math.min(n - 1, Math.ceil(vr.to)), inds = z.inds, ph = (H - 8) / inds.length;
@@ -4784,6 +4799,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
       for (const m of z.members.filter((x) => x.ind === id)) {
         const x0 = ts.logicalToCoordinate(m.j), x1 = ts.logicalToCoordinate(m.k);
         if (x0 == null || x1 == null) continue;
+        const col = css((foc ? foc.z.dir : m.dir) > 0 ? '--up' : '--down');
         ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.75;
         ctx.beginPath(); ctx.moveTo(x0, yv(m.oj)); ctx.lineTo(x1, yv(m.ok)); ctx.stroke();
         for (const [x, v] of [[x0, m.oj], [x1, m.ok]]) { ctx.beginPath(); ctx.arc(x, yv(v), 2.5, 0, Math.PI * 2); ctx.fill(); }
@@ -4858,7 +4874,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
     candles.__sm([]);
   }
   function restoreOthers() {
-    if (!FOC.on || solo || foc) return;
+    if (!FOC.on || filt || foc) return;
     FOC.on = false;
     for (const s of FOC.ser) s.__ap({ visible: s.__vis });
     for (const pl of FOC.pls) if (pl.__st) { pl.__ap(pl.__st); pl.__st = null; }
@@ -4877,18 +4893,18 @@ if (typeof module !== 'undefined') module.exports = CF15;
   function focExit() {
     if (!foc) return;
     foc = null;
-    restoreOthers();   // in solo mode the other layers stay hidden
-    focLow.hidden = true; tip.hidden = true;
+    restoreOthers();   // under a view tab the other layers stay hidden
+    focLow.hidden = filt !== 'ind'; tip.hidden = true;
     layer.redraw(); layerLow.redraw(); layerCF.redraw();
   }
   main.subscribeClick((p) => {
     if (!p || !p.point) return;
     if (foc) { focExit(); return; }   // any tap while focused (the band, the mark or elsewhere) puts everything back
-    const o = ozOn || solo ? hitOz(p.point) : null;
+    const o = (filt ? filt === 'ind' : ozOn) ? hitOz(p.point) : null;
     if (o) { focEnter('oz', o); return; }
-    const q = c2On || solo ? hitC2(p.point.y) : null;
+    const q = (filt ? filt === 'price' : c2On) ? hitC2(p.point.y) : null;
     if (q) { focEnter('c2', q); return; }
-    const r = cfOn || solo ? hitCf(p.point.y) : null;
+    const r = (filt ? filt === 'price' : cfOn) ? hitCf(p.point.y) : null;
     if (r) { focEnter('cf', r); return; }
     const d = hitDp(p.point);
     if (d) tipDp(d); else if (dpTip) { dpTip = false; tip.hidden = true; }
@@ -4897,7 +4913,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
   const canHover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   main.subscribeCrosshairMove((p) => {
     if (!canHover || foc) return;
-    const pt = p && p.point, o = pt && (ozOn || solo) ? hitOz(pt) : null, q = !o && pt && (c2On || solo) ? hitC2(pt.y) : null, r = !o && !q && pt && (cfOn || solo) ? hitCf(pt.y) : null;
+    const pt = p && p.point, o = pt && (filt ? filt === 'ind' : ozOn) ? hitOz(pt) : null, q = !o && pt && (filt ? filt === 'price' : c2On) ? hitC2(pt.y) : null, r = !o && !q && pt && (filt ? filt === 'price' : cfOn) ? hitCf(pt.y) : null;
     const oz = o ? o.z : null, cz = r ? r.z : null, qz = q ? q.z : null;
     if (!o && !q && !r && pt) { const d = hitDp(pt); if (d) { tipDp(d); return; } if (dpTip) { dpTip = false; tip.hidden = true; } }
     if (oz === ozHover && cz === cfHover && qz === c2Hover) return;
@@ -4911,24 +4927,28 @@ if (typeof module !== 'undefined') module.exports = CF15;
     $(id).addEventListener('change', (e) => { focExit(); set(e.target.checked); cfHover = ozHover = c2Hover = null; tip.hidden = true; layerCF.redraw(); });
   }
   // the 重なり button: only the two overlap layers (whatever their switches say); again: every layer and switch exactly as before. Nothing saved changes.
-  function setSolo(v) {
+  function setFilt(v) {
     focExit();
-    solo = !!v;
-    if (solo) hideOthers(); else restoreOthers();
-    $('btnSolo').setAttribute('aria-pressed', String(solo));
-    cfHover = ozHover = null; tip.hidden = true;
+    filt = v === 'price' || v === 'ind' ? v : null;
+    if (filt) hideOthers(); else restoreOthers();
+    focLow.hidden = filt !== 'ind'; focMsg.textContent = '';
+    cfHover = ozHover = c2Hover = null; tip.hidden = true;
     layer.redraw(); layerLow.redraw(); layerCF.redraw();
+    if (typeof layerDP !== 'undefined') layerDP.redraw();
+    if (filt === 'ind') drawLowFocus();
   }
-  $('btnSolo').addEventListener('click', () => setSolo(!solo));
+  const setSolo = (v) => setFilt(v ? 'price' : null);
   // ---------------------------------------------------------------- 日足 POC (display only; the overlap counts it whatever this switch says)
   /* 15m / 1h / 4h: the untouched daily POCs, the nearest 3 above and 3 below the price, white from their day to the right edge; today's (forming)
      dotted with its value on the price axis only. 1D: a small dot at each candle's POC (today's hollow). Tap a line or dot: date, value, % from now. */
   let dpOn = lsGet('mwlive.dpoc1', false), dpRects = [], dpTip = false, dpPL = null, dpPLkey = '', dpMap = null;
   const layerDP = new IndLayer();
+  layerDP.foc = true;   // draws while other layers are hidden: itself decides (価格の合流 yes, focus no)
   candles.attachPrimitive(layerDP);
+  const dpShow = () => !foc && (filt ? filt === 'price' : dpOn);
   function dpSyncPL() {   // the forming POC's price-axis label (a price line with no line), out of the draw call
     const B = S && S[state.tf], f = DPOC && DPOC.forming;
-    const want = dpOn && !solo && f && state.tf !== '1D' && DP_TF[state.tf] && B && B.t.length && B.t[B.t.length - 1] >= f[0] ? f[1] : null;
+    const want = dpShow() && !filt && f && state.tf !== '1D' && DP_TF[state.tf] && B && B.t.length && B.t[B.t.length - 1] >= f[0] ? f[1] : null;
     const key = String(want);
     if (key === dpPLkey) return;
     dpPLkey = key;
@@ -4941,7 +4961,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
     dpRects = [];
     dpSyncPL();
     const tf = state.tf, B = S && S[tf];
-    if (!dpOn || solo || !DPOC || !DP_TF[tf] || !ready || !B || !B.c.length) return;
+    if (!dpShow() || !DPOC || !DP_TF[tf] || !ready || !B || !B.c.length) return;
     const n = B.c.length, px = B.c[n - 1], f = DPOC.forming;
     if (tf === '1D') {
       if (!dpMap) dpMap = new Map(DPOC.days.map((d) => [d[0], d]));
@@ -4975,7 +4995,7 @@ if (typeof module !== 'undefined') module.exports = CF15;
     }
   };
   function hitDp(pt) {
-    if (!dpOn || solo || FOC.on || !pt) return null;
+    if (!dpShow() || !pt) return null;
     let best = null, bd = Infinity;
     for (const r of dpRects) {
       const dd = r.dot ? Math.hypot(pt.x - r.x, pt.y - r.y) : (pt.x >= r.x0 - 6 ? Math.abs(pt.y - r.y) : Infinity);
@@ -4992,7 +5012,6 @@ if (typeof module !== 'undefined') module.exports = CF15;
   }
   $('ind_dpoc').checked = dpOn;
   $('ind_dpoc').addEventListener('change', (e) => { dpOn = e.target.checked; lsSet('mwlive.dpoc1', dpOn); dpTip = false; tip.hidden = true; layerDP.redraw(); });
-  $('btnSolo').addEventListener('click', () => layerDP.redraw());
   function dpLoad() {
     fetchJ('snapshot.json', 8000).then((j) => {
       if (!j || !j.dpoc || !Array.isArray(j.dpoc.days)) return;
@@ -5001,7 +5020,95 @@ if (typeof module !== 'undefined') module.exports = CF15;
     }).catch(() => { /* no snapshot beside the page */ });
   }
   dpLoad(); setInterval(dpLoad, 15 * 60 * 1000);
-  window.__mwCF = { get solo() { return solo; }, setSolo, c2: () => c2Data(), c2Rects: () => c2Rects, dpoc: () => DPOC, setDpoc: (x) => { DPOC = x; cfKey = ''; layerCF.redraw(); layerDP.redraw(); }, dpNaked: (tf) => dpocNaked(S[tf || state.tf]), dpRects: () => dpRects, zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
+  // ---------------------------------------------------------------- view tabs (保存した表示の組, like a saved chart layout)
+  /* すべて = the switches as the owner left them. 価格の合流 / 指標の合流 = filters over them (the hiding of focus; nothing saved changes).
+     ＋ saves the switches of now (every family, lower pane; not the timeframe or symbol) as a tab (localStorage); long press / right click: rename or delete.
+     Going to a saved tab keeps the すべて switches aside (in localStorage too, so a reload comes back to すべて as it was) and applies the tab's;
+     going back to すべて (or to a filter tab) puts them back exactly. The first three cannot be removed. */
+  const VT_LS = 'mwlive.tabs1', VT_STASH = 'mwlive.tabStash1', VT_KEYS = ['pane', 'flags', 'rec', 'ma', 'piv', 'rsiDiv', 'ind', 'paneB', 'divB', 'indB', 'indR', 'paneR', 'cmpR', 'indC'];
+  const VT_FIX = [['all', 'すべて', '持ち主が最後にしたスイッチの表示'], ['price', '価格の合流', 'ローソクと、線の重なり・合流 v2・日足 POC だけ(下段はそのまま)'], ['ind', '指標の合流', 'ローソクと、ダイバージェンスの重なり(正規・隠れ)とその線だけ。下段は RSI・MFI・MACD・CVD']];
+  const jcopy = (x) => JSON.parse(JSON.stringify(x));
+  let vtabs = [], vcur = 'all', vEdit = null, vPress = null, vSkipClick = false;
+  try { vtabs = (JSON.parse(localStorage.getItem(VT_LS) || '[]') || []).filter((x) => x && x.id && x.name && x.st); } catch (e) { vtabs = []; }
+  const vtSave = () => { try { localStorage.setItem(VT_LS, JSON.stringify(vtabs)); } catch (e) { /* storage may be off */ } };
+  const stashGet = () => { try { return JSON.parse(localStorage.getItem(VT_STASH) || 'null'); } catch (e) { return null; } };
+  const stashSet = (x) => { try { if (x) localStorage.setItem(VT_STASH, JSON.stringify(x)); else localStorage.removeItem(VT_STASH); } catch (e) { /* storage may be off */ } };
+  function vtCapture() {
+    const st = { analyst: state.analyst, cf: cfOn, oz: ozOn, ozH: ozHid, c2: c2On, dp: dpOn };
+    for (const k of VT_KEYS) st[k] = jcopy(state[k]);
+    return st;
+  }
+  function vtApply(st) {
+    for (const k of VT_KEYS) if (k in st) state[k] = jcopy(st[k]);
+    for (const [id, k, set] of [['ind_cfZone', 'cf', (v) => { cfOn = v; lsSet(CF_LS, v); }], ['ind_oscZone', 'oz', (v) => { ozOn = v; lsSet(OZ_LS, v); }], ['ind_oscHid', 'ozH', (v) => { ozHid = v; lsSet('mwlive.oscH1', v); }],
+      ['ind_cf15', 'c2', (v) => { c2On = v; lsSet('mwlive.cf15', v); }], ['ind_dpoc', 'dp', (v) => { dpOn = v; lsSet('mwlive.dpoc1', v); }]]) if (typeof st[k] === 'boolean') { set(st[k]); $(id).checked = st[k]; }
+    focExit(); cfHover = ozHover = c2Hover = null; tip.hidden = true;
+    if (st.analyst && st.analyst !== state.analyst) { if (ready) setAnalyst(st.analyst); else { state.analyst = st.analyst; syncChecks(); } }
+    else { syncChecks(); refreshSeries(); }
+    save();
+    layer.redraw(); layerLow.redraw(); layerCF.redraw(); layerDP.redraw();
+  }
+  function vtGo(id) {
+    if (id === vcur) return;
+    const stash = stashGet();
+    if (id === 'all' || id === 'price' || id === 'ind') {
+      if (stash) { vtApply(stash); stashSet(null); }
+      setFilt(id === 'all' ? null : id);
+    } else {
+      const t = vtabs.find((x) => x.id === id);
+      if (!t) return;
+      setFilt(null);
+      if (!stash) stashSet(vtCapture());
+      vtApply(t.st);
+    }
+    vcur = id; vtRender();
+  }
+  function vtRender() {
+    const box = $('viewTabs');
+    box.innerHTML = '';
+    const mk = (id, name, title) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.v = id; b.textContent = name; if (title) b.title = title; b.setAttribute('aria-selected', String(id === vcur)); box.appendChild(b); return b; };
+    for (const [id, name, title] of VT_FIX) mk(id, name, title);
+    for (const t of vtabs) mk(t.id, t.name, '保存した表示。長押し(PC は右クリック)で名前の変更・削除');
+    if (vEdit) {
+      const ed = document.createElement('span'); ed.className = 'vted';
+      ed.innerHTML = '<input type="text" maxlength="16" aria-label="タブの名前"><button type="button" data-a="ok">保存</button>' + (vEdit.id ? '<button type="button" data-a="del">削除</button>' : '') + '<button type="button" data-a="x" aria-label="やめる">×</button>';
+      box.appendChild(ed);
+      const inp = ed.querySelector('input');
+      inp.value = vEdit.name; setTimeout(() => { inp.focus(); inp.select(); ed.scrollIntoView({ inline: 'end', block: 'nearest' }); }, 0);
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') vtCommit(inp.value); if (e.key === 'Escape') { vEdit = null; vtRender(); } });
+      ed.addEventListener('click', (e) => {
+        const a = e.target.dataset && e.target.dataset.a; if (!a) return;
+        e.stopPropagation();
+        if (a === 'ok') vtCommit(inp.value);
+        else if (a === 'del') { const id = vEdit.id; vtabs = vtabs.filter((x) => x.id !== id); vtSave(); vEdit = null; if (vcur === id) { vcur = '#'; vtGo('all'); } else vtRender(); }
+        else { vEdit = null; vtRender(); }
+      });
+    } else { const p = mk('+', '＋', 'いまの表示を名前をつけて新しいタブに保存'); p.setAttribute('role', 'button'); p.removeAttribute('aria-selected'); }
+  }
+  function vtCommit(name) {
+    name = String(name || '').trim().slice(0, 16) || ('表示 ' + (vtabs.length + 1));
+    if (vEdit.id) { const t = vtabs.find((x) => x.id === vEdit.id); if (t) t.name = name; }
+    else {
+      const id = 'u' + Date.now().toString(36);
+      vtabs.push({ id, name, st: vtCapture() });   // the switches as they are now
+      vtSave(); vEdit = null; vtRender(); vtGo(id); return;
+    }
+    vtSave(); vEdit = null; vtRender();
+  }
+  const vtBox = $('viewTabs');
+  vtBox.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-v]'); if (!b) return;
+    if (vSkipClick) { vSkipClick = false; return; }
+    if (b.dataset.v === '+') { vEdit = { id: null, name: '表示 ' + (vtabs.length + 1) }; vtRender(); return; }
+    vtGo(b.dataset.v);
+  });
+  const vtMenu = (b) => { const t = vtabs.find((x) => x.id === b.dataset.v); if (!t) return false; vEdit = { id: t.id, name: t.name }; vtRender(); return true; };
+  vtBox.addEventListener('contextmenu', (e) => { const b = e.target.closest('button[data-v]'); if (b && vtMenu(b)) e.preventDefault(); });
+  vtBox.addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-v]'); if (!b || !vtabs.some((x) => x.id === b.dataset.v)) return; clearTimeout(vPress); vPress = setTimeout(() => { if (vtMenu(b)) vSkipClick = true; }, 550); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) vtBox.addEventListener(ev, () => clearTimeout(vPress));
+  { const st = stashGet(); if (st) { vtApply(st); stashSet(null); } }   // closed while in a saved tab: back to すべて as it was
+  vtRender();
+  window.__mwCF = { get solo() { return !!filt; }, setSolo, setFilt, get filt() { return filt; }, vt: { go: vtGo, get cur() { return vcur; }, tabs: () => vtabs, capture: vtCapture, stash: stashGet }, c2: () => c2Data(), c2Rects: () => c2Rects, dpoc: () => DPOC, setDpoc: (x) => { DPOC = x; cfKey = ''; layerCF.redraw(); layerDP.redraw(); }, dpNaked: (tf) => dpocNaked(S[tf || state.tf]), dpRects: () => dpRects, zones: (tf) => cfZones(S[tf || state.tf]), shown: () => cfShown(cfData()), rects: () => cfRects, ozRects: () => ozRects,
     osc: (tf, nc) => { const B = S[tf || state.tf]; return ozCalc(B, nc == null ? B.c.length : nc); }, ozHindsight, oz: () => ozData(), get foc() { return foc; },
     focState: () => ({ on: FOC.on, ser: [...FOC.ser].map((s) => s.options().visible), pls: [...FOC.pls].map((pl) => { const o = pl.options(); return [o.lineVisible, o.axisLabelVisible]; }), mk: candles.markers().length }) };
 
@@ -5030,7 +5137,8 @@ if (typeof module !== 'undefined') module.exports = CF15;
   sep();
   bar.appendChild($('tfseg'));
   sep();
-  if ($('btnSolo')) bar.appendChild($('btnSolo'));   // 重なり: only the overlaps (before ƒx so that a phone shows it without scrolling)
+  if ($('btnSolo')) bar.appendChild($('btnSolo'));
+  if ($('viewTabs')) wrap.insertBefore($('viewTabs'), bar.nextSibling);   // view tabs (すべて / 価格の合流 / 指標の合流 / saved): their own thin row under the toolbar   // 重なり: only the overlaps (before ƒx so that a phone shows it without scrolling)
   btn('ƒx', 'インジケーターを選ぶ', openInd).innerHTML = 'ƒx<span class="tvlong"> インジケーター</span>';
   sep();
   var logB = btn('log', '対数目盛り', function () { var c = $('optLog'); c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); sync(); });
