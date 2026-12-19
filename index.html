@@ -4269,6 +4269,13 @@ if (typeof module !== 'undefined') module.exports = TL;
         t = `スナップショット ${fmtJST(snapInfo.asof)} JST(${snapA})`; cls = 'warn'; badge = `スナップショット ${fmtJST(snapInfo.asof)} JST · ${snapA}`;
         banner = `スナップショット(${fmtJST(snapInfo.asof)} JST、${snapA})を表示しています。`;
       } else { t = '接続先を探しています'; cls = 'warn'; if (snapInfo) badge = `${snapA}のスナップショット`; }
+      if (!altName && extQ) {
+        let host = ''; try { host = new URL(extQ.source).host; } catch (e) { host = ''; }
+        const who = /haiku/i.test(extQ.model || '') ? 'Claude Haiku' : 'Claude';
+        t = `価格: 概算 ${fmtP(extQ.p)}(${who} がウェブ検索、${extQ.asof ? fmtJST(extQ.asof) + ' JST 時点の記事' : '時点不明'}${host ? '、出典 ' + host : ''})。足と指標は ${snapA}の保存データ`;
+        cls = 'warn'; badge = `概算 ${fmtP(extQ.p)}(${who}・ウェブ検索) · 足は ${snapA}の保存データ`;
+        title = `取引所には繋がらないため、${who} にウェブ検索で今の価格を 1 回だけ聞き、最後の足の終値に入れています。足を新しく作ってはいません。${title}`;
+      }
     } else if (mode === 'error') { t = '取得できません'; cls = 'err'; }
     else t = '読み込み中';
     el.className = 'chip' + (cls ? ' ' + cls : ''); tx.textContent = t; el.title = title;
@@ -4437,6 +4444,25 @@ if (typeof module !== 'undefined') module.exports = TL;
   const srcGet = () => { try { return localStorage.getItem('mwlive.src1') || ''; } catch (e) { return ''; } }, srcPut = (v) => { try { localStorage.setItem('mwlive.src1', v); } catch (e) { /* storage off */ } };
   const UP_MS = (() => { try { return +localStorage.getItem('mwlive.upms') || 300000; } catch (e) { return 300000; } })();   // the check for a higher exchange (a test may shorten it)
   let pxAt = 0;   // when the last price arrived, from any source
+  /* a price from outside the page (the Artifact asks Claude once): only when no exchange is reachable; it goes into the last bar of every timeframe, no new bar */
+  let extQ = null, extBase = null;
+  function extPx(p, info) {
+    if (!(mode === 'snapshot' && !altName)) return 'live';
+    if (!ready) return 'notready';
+    if (!(p > 0)) return 'nan';
+    const H = S['1h'];
+    if (extBase == null) extBase = H.c[H.c.length - 1];
+    if (!(Math.abs(p / extBase - 1) <= 0.15)) return 'range';
+    for (const tf of TFS) {
+      const B = S[tf], n = B.t.length;
+      if (!n) continue;
+      B.h[n - 1] = Math.max(B.h[n - 1], p); B.l[n - 1] = Math.min(B.l[n - 1], p); B.c[n - 1] = p; dirty[tf] = true;
+      if (tf === state.tf) { const bar = { time: B.t[n - 1], open: B.o[n - 1], high: B.h[n - 1], low: B.l[n - 1], close: p }; if (rvHcolOn) { const col = hcolOf(B.t[n - 1]); bar.color = col; bar.wickColor = col; bar.borderColor = col; } candles.update(bar); }
+    }
+    lastPx = p; extQ = Object.assign({ p }, info || {});
+    scheduleRecalc(false); updateHeader(); snapTexts();
+    return 'ok';
+  }
   /* what each host answered from this device, for the panel under the status chip */
   const DIAG = new Map();
   const diagWhy = (e, ms) => (e && e.name === 'AbortError' ? `タイムアウト(${ms / 1000} 秒)` : e instanceof SyntaxError ? '届いたが形式が違う' : '届かない(DNS の遮断・接続の拒否・CORS のどれか)');
@@ -4739,7 +4765,7 @@ if (typeof module !== 'undefined') module.exports = TL;
   async function load() {
     altFirst = Promise.resolve(false);
     const seq = ++loadSeq, sym = state.sym;
-    ready = false; lastPx = null; hoverIdx = null; wsOpened = false; pxAt = 0; binFails = 0;
+    ready = false; lastPx = null; hoverIdx = null; wsOpened = false; pxAt = 0; binFails = 0; extQ = null; extBase = null;
     closeWS(); stopPolling(); altStop();
     setMode('loading'); overlay('データを読み込んでいます…', false); $('banner').hidden = true;
     updateHeader();
@@ -5899,7 +5925,7 @@ if (typeof module !== 'undefined') module.exports = TL;
     ref.parentNode.insertBefore(b, ref);
     b.addEventListener('click', askRun);
   }, 250);
-  window.__mw = { state, setAnalyst, rvLong, get OC() { return OC; }, get S() { return S; }, get calc() { return calc; }, get G() { return G; }, get mode() { return mode; }, main, low, candles, X, Y, vrvpNow, dropWS: () => { if (ws) ws.close(); }, get wsOpens() { return wsOpens; } };
+  window.__mw = { state, setAnalyst, rvLong, get OC() { return OC; }, get S() { return S; }, get calc() { return calc; }, get G() { return G; }, get mode() { return mode; }, main, low, candles, X, Y, vrvpNow, dropWS: () => { if (ws) ws.close(); }, extPx, get altName() { return altName; }, get altFailed() { return altFailed; }, get extQ() { return extQ; }, get wsOpens() { return wsOpens; } };
   load();
 })();
 
