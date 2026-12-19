@@ -4242,36 +4242,40 @@ if (typeof module !== 'undefined') module.exports = TL;
   // ---------------------------------------------------------------- status
   const fmtJST = (s) => new Date((s + 32400) * 1000).toISOString().slice(5, 16).replace('-', '/').replace('T', ' ');
   function agoTxt(s) { const d = Math.max(0, Date.now() / 1000 - s); return d < 3600 ? Math.max(1, Math.round(d / 60)) + ' 分前' : d < 172800 ? Math.round(d / 3600) + ' 時間前' : Math.round(d / 86400) + ' 日前'; }
+  function ageTxt(ms) { const d = Math.max(0, Math.round((Date.now() - ms) / 1000)); return d < 60 ? d + ' 秒前' : d < 3600 ? Math.round(d / 60) + ' 分前' : Math.round(d / 3600) + ' 時間前'; }
+  /* the status chip, every second: where the price comes from, how (WS or REST every N s) and how long ago the last one arrived */
   function snapTexts() {
-    if (mode !== 'snapshot' || !snapInfo) { $('snapBadge').hidden = true; return; }
-    const a = snapInfo.asof, ago = agoTxt(a);
-    if (altName) {   // the price comes from another exchange; the older bars and the on-chain copies from the snapshot
-      const q = altSrc(altName).quote, how = altStreaming() ? '流れ続け' : altName === 'CoinGecko' ? '30 秒ごと、価格だけ' : '10 秒ごと';
-      $('status').className = 'chip live';
-      $('statusText').textContent = `価格: ${altName} ${q}(${how})`;
-      $('status').title = `Binance に繋がらないため、価格は ${altName} の公開 API から(${q})。それより前の足は ${fmtJST(a)} JST(${ago})のスナップショット。タップで接続先ごとの結果`;
-      $('snapBadge').hidden = false; $('snapBadge').textContent = `価格 ${altName} ${q} · 前の足は ${ago}のスナップショット`;
-      $('bannerText').textContent = narrowB() ? `Binance に繋がらないため、価格は ${altName}(${q}、${how})。それより前の足とオンチェーンは ${ago}のスナップショット。` : `取引所(Binance)に接続できないため、価格は ${altName} の公開 API から取っています(BTC の現物、${q}、${how})。それより前の足とオンチェーンは ${fmtUTC(a)} UTC(日本時間 ${fmtJST(a)})、いまから ${ago}のスナップショットです(${snapInfo.source})。`;
-      return;
-    }
-    $('status').className = 'chip warn'; $('status').title = 'タップで接続先ごとの結果';
-    if (altFailed) {
-      $('statusText').textContent = `どの取引所にも届きません(${ago}のスナップショット)`;
-      $('snapBadge').hidden = false; $('snapBadge').textContent = `どの取引所にも届きません · ${ago}のスナップショット`;
-      $('bannerText').textContent = `Binance・Bybit・Coinbase・OKX・Kraken・CoinGecko のどれにも届かないため、${fmtJST(a)} JST(${ago})のスナップショットを表示しています。状態表示をタップすると、接続先ごとの結果が出ます。`;
-      return;
-    }
-    $('statusText').textContent = `スナップショット ${fmtJST(a)} JST(${ago})`;
-    $('snapBadge').hidden = false; $('snapBadge').textContent = `スナップショット ${fmtJST(a)} JST · ${ago}`;
-    $('bannerText').textContent = narrowB() ? `取引所に繋がらないため、${ago}のスナップショットを表示中。ライブは PC で megawhale_live.html を開くと動きます。` : `取引所に接続できないため、${fmtUTC(a)} UTC(日本時間 ${fmtJST(a)})、いまから ${ago}のスナップショットを表示しています(${snapInfo.source})。ライブ更新は、同じ内容のファイル megawhale_live.html を PC のブラウザで開くと動きます。`;
+    const el = $('status'), tx = $('statusText'), ban = $('banner'), bt = $('bannerText'), bd = $('snapBadge');
+    if (!el || !tx) return;
+    const age = pxAt ? ageTxt(pxAt) : '', fresh = pxAt && Date.now() - pxAt < 30000, live = fresh ? 'ライブ' : '応答待ち', snapA = snapInfo ? agoTxt(snapInfo.asof) : '';
+    let t = '', cls = '', title = 'タップで接続先ごとの結果', badge = '', banner = '';
+    if (mode === 'live-ws' || mode === 'live-poll') { t = `${live} · Binance ${mode === 'live-ws' ? 'WS' : '10 秒ごと'}${age ? ' · ' + age : ''}`; cls = fresh ? 'live' : 'warn'; title = `Binance BTC-USDT ${mode === 'live-ws' ? 'の WebSocket' : 'を 10 秒ごとに REST で'}。${title}`; }
+    else if (mode === 'offline') { t = `再接続中${age ? ' · 最後の値 ' + age : ''}`; cls = 'warn'; }
+    else if (mode === 'snapshot') {
+      if (altName) {
+        const a = altSrc(altName), how = altStreaming() ? 'WS' : a.price ? '30 秒ごと' : '10 秒ごと';
+        t = `${live} · ${altName} ${how}${age ? ' · ' + age : ''}`; cls = fresh ? 'live' : 'warn';
+        const hist = snapInfo ? `前の足は ${snapA}のスナップショット` : '前の足は Binance';
+        title = `Binance に届かないため、価格は ${altName}(${a.quote}、${how === 'WS' ? 'WebSocket' : how + 'に REST'})。${hist}。${title}`;
+        badge = `価格 ${altName} ${a.quote}(${how}) · ${hist}`;
+        if (snapInfo) banner = `Binance に届かないため、価格は ${altName}(${a.quote}、${how === 'WS' ? 'WebSocket で流れ続け' : how})から取っています。指標の元になる長い足は ${fmtJST(snapInfo.asof)} JST(${snapA})のスナップショットまでで、その後の足は ${altName} の値です。${a.price ? '(CoinGecko は価格だけなので、出来高は入りません)' : ''}`;
+      } else if (altFailed) {
+        t = snapInfo ? `どの取引所にも届きません(${snapA}のスナップショット)` : `どの取引所にも届きません${age ? '(最後の値 ' + age + ')' : ''}`; cls = 'warn';
+        badge = snapInfo ? `どの取引所にも届きません · ${snapA}のスナップショット` : 'どの取引所にも届きません';
+        banner = `Binance・Bybit・OKX・Coinbase・Kraken・Bitstamp・CoinGecko のどれにも届きません。${snapInfo ? `${fmtJST(snapInfo.asof)} JST(${snapA})のスナップショットを表示しています。` : ''}2 秒から 60 秒の間隔で試し続けます。状態表示をタップすると、接続先ごとの結果が出ます。`;
+      } else if (snapInfo && forceSnapshot) {
+        t = `スナップショット ${fmtJST(snapInfo.asof)} JST(${snapA})`; cls = 'warn'; badge = `スナップショット ${fmtJST(snapInfo.asof)} JST · ${snapA}`;
+        banner = `スナップショット(${fmtJST(snapInfo.asof)} JST、${snapA})を表示しています。`;
+      } else { t = '接続先を探しています'; cls = 'warn'; if (snapInfo) badge = `${snapA}のスナップショット`; }
+    } else if (mode === 'error') { t = '取得できません'; cls = 'err'; }
+    else t = '読み込み中';
+    el.className = 'chip' + (cls ? ' ' + cls : ''); tx.textContent = t; el.title = title;
+    if (bd) { bd.hidden = !badge; bd.textContent = badge; }
+    if (ban && bt) { ban.hidden = !banner; if (banner) bt.textContent = banner; }
   }
-  setInterval(snapTexts, 60000);
+  setInterval(snapTexts, 1000);
   function setMode(m) {
     mode = m;
-    const el = $('status'), tx = $('statusText');
-    el.className = 'chip' + (m === 'live-ws' || m === 'live-poll' ? ' live' : m === 'snapshot' || m === 'offline' ? ' warn' : m === 'error' ? ' err' : '');
-    tx.textContent = m === 'live-ws' ? 'ライブ' : m === 'live-poll' ? 'ライブ(10 秒ごと)' : m === 'snapshot' ? 'スナップショット' : m === 'offline' ? '接続が切れました。再接続しています' : m === 'error' ? '取得できません' : '読み込み中';
-    el.title = m === 'live-ws' ? 'Binance の公開 WebSocket で更新中' : m === 'live-poll' ? 'WebSocket に繋がらないため、10 秒ごとに取得しています' : '';
     $('btnOlder').disabled = !(m === 'live-ws' || m === 'live-poll');
     $('btnOlder').hidden = m === 'snapshot';   // older bars come only from the exchange
     snapTexts();
@@ -4337,7 +4341,7 @@ if (typeof module !== 'undefined') module.exports = TL;
       }
       dirty[tf] = true;
       if (tf === state.tf) needFull = true;
-      lastPx = S[tf].c[S[tf].c.length - 1];
+      lastPx = S[tf].c[S[tf].c.length - 1]; pxAt = Date.now();
       scheduleRecalc(true);
     } catch (e) { /* the next tick or poll tries again */ }
   }
@@ -4350,7 +4354,7 @@ if (typeof module !== 'undefined') module.exports = TL;
     sock.onopen = () => { if (ws !== sock) return; wsOpens++; lastMsg = Date.now(); wsRetry = 0; stopPolling(); setMode('live-ws'); if (wsOpened) TFS.forEach(resync); wsOpened = true; };
     sock.onmessage = (ev) => {
       if (ws !== sock || seq !== loadSeq) return;
-      lastMsg = Date.now();
+      lastMsg = Date.now(); pxAt = lastMsg;
       let m;
       try { m = JSON.parse(ev.data); } catch (e) { return; }
       const k = m && m.data && m.data.k;
@@ -4379,40 +4383,58 @@ if (typeof module !== 'undefined') module.exports = TL;
       if (seq !== loadSeq) return;
       let app = false;
       TFS.forEach((tf, k) => { for (const r of got[k]) app = applyBar(tf, r[0] / 1000, +r[1], +r[2], +r[3], +r[4], +r[5], +r[9]) || app; });
+      binFails = 0; pxAt = Date.now();
       if (!ws) setMode('live-poll');
       if (TFS.some((tf) => dirty[tf])) scheduleRecalc(app);
-    } catch (e) { if (seq === loadSeq && !ws) setMode('offline'); }
+    } catch (e) {
+      if (seq !== loadSeq || ws) return;
+      setMode('offline');
+      if (++binFails >= 3 && state.sym === 'BTCUSDT') { closeWS(); stopPolling(); setMode('snapshot'); altFirst = altStart(null, false); }   // Binance REST failed 3 times with no socket: the next exchange, over the bars we have
+    }
   }
   function startPolling() { if (pollTimer || mode === 'snapshot' || mode === 'error') return; pollOnce(); pollTimer = setInterval(pollOnce, 10000); }
   function stopPolling() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
 
   // ---------------------------------------------------------------- price from another exchange while Binance cannot be reached (BTCUSDT on the snapshot only)
-  /* Tried in order, the first that answers is used: Bybit, Coinbase, OKX, Kraken (candles), then CoinGecko (a price only). All are public and readable
-     from a browser (CORS measured 2026-12-19; Bitstamp is not, so it is left out). Where the exchange has a public WebSocket, its trades stream in;
-     the candles are read again every minute to set the bars right.
+  /* Two tiers per exchange: its public WebSocket first (trades stream in), its REST candles every 10 s when the socket is shut or quiet for 30 s
+     (and once a minute anyway, to set the bars right). Three REST failures in a row move to the next exchange; every 5 minutes a higher one is tried.
      The bars before the snapshot's last one stay Binance's. That last bar takes the wider high / low and this exchange's close; newer bars are this exchange's,
      their volume scaled to Binance's by the median ratio on the 1h bars both have, taker-buy volume set to half (CVD flat there). */
-  const ALT = [
+  const ALT = [   // priority after Binance: Bybit > OKX > Coinbase > Kraken > Bitstamp > CoinGecko. probe = one small request for the start-up race and the 5-minute check
     { name: 'Bybit', quote: 'BTC-USDT', tf: { '15m': '15', '1h': '60', '4h': '240', '1D': 'D', '1W': 'W', '1M': 'M' },
+      probe: 'https://api.bybit.com/v5/market/kline?category=spot&symbol=BTCUSDT&interval=1&limit=1', probeOk: (j) => j && j.retCode === 0,
       url: (b, n) => `https://api.bybit.com/v5/market/kline?category=spot&symbol=BTCUSDT&interval=${b}&limit=${Math.min(n, 1000)}`,
       rows: (j) => { if (!j || j.retCode !== 0 || !j.result || !Array.isArray(j.result.list)) throw new Error('bybit'); return j.result.list.map((r) => [+r[0] / 1000, +r[1], +r[2], +r[3], +r[4], +r[5]]); },
       ws: { url: 'wss://stream.bybit.com/v5/public/spot', sub: { op: 'subscribe', args: ['tickers.BTCUSDT'] }, pick: (m) => m.data && +m.data.lastPrice, ping: { op: 'ping' } } },
-    { name: 'Coinbase', quote: 'BTC-USD', tf: { '15m': '900', '1h': '3600', '1D': '86400' },
-      url: (b) => `https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=${b}`,
-      rows: (j) => { if (!Array.isArray(j)) throw new Error('coinbase'); return j.map((r) => [+r[0], +r[3], +r[2], +r[1], +r[4], +r[5]]); },
-      ws: { url: 'wss://ws-feed.exchange.coinbase.com', sub: { type: 'subscribe', product_ids: ['BTC-USD'], channels: ['ticker'] }, pick: (m) => m.type === 'ticker' && +m.price } },
     { name: 'OKX', quote: 'BTC-USDT', tf: { '15m': '15m', '1h': '1H', '4h': '4H', '1D': '1Dutc', '1W': '1Wutc', '1M': '1Mutc' },
+      probe: 'https://www.okx.com/api/v5/market/candles?instId=BTC-USDT&bar=1m&limit=1', probeOk: (j) => j && j.code === '0',
       url: (b, n) => `https://www.okx.com/api/v5/market/candles?instId=BTC-USDT&bar=${b}&limit=${Math.min(n, 300)}`,
       rows: (j) => { if (!j || j.code !== '0' || !Array.isArray(j.data)) throw new Error('okx'); return j.data.map((r) => [+r[0] / 1000, +r[1], +r[2], +r[3], +r[4], +r[5]]); },
       ws: { url: 'wss://ws.okx.com:8443/ws/v5/public', sub: { op: 'subscribe', args: [{ channel: 'tickers', instId: 'BTC-USDT' }] }, pick: (m) => m.data && m.data[0] && +m.data[0].last, ping: 'ping' } },
+    { name: 'Coinbase', quote: 'BTC-USD', tf: { '15m': '900', '1h': '3600', '1D': '86400' },
+      probe: 'https://api.exchange.coinbase.com/products/BTC-USD/ticker', probeOk: (j) => j && +j.price > 0,
+      url: (b) => `https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=${b}`,
+      rows: (j) => { if (!Array.isArray(j)) throw new Error('coinbase'); return j.map((r) => [+r[0], +r[3], +r[2], +r[1], +r[4], +r[5]]); },
+      ws: { url: 'wss://ws-feed.exchange.coinbase.com', sub: { type: 'subscribe', product_ids: ['BTC-USD'], channels: ['ticker'] }, pick: (m) => m.type === 'ticker' && +m.price } },
     { name: 'Kraken', quote: 'BTC-USD', tf: { '15m': '15', '1h': '60', '4h': '240', '1D': '1440' },
+      probe: 'https://api.kraken.com/0/public/Ticker?pair=XBTUSD', probeOk: (j) => j && j.result && !(j.error && j.error.length),
       url: (b) => `https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=${b}`,
       rows: (j) => { const R = j && !(j.error && j.error.length) && j.result; const k = R && Object.keys(R).find((x) => x !== 'last'); if (!k) throw new Error('kraken'); return R[k].map((r) => [+r[0], +r[1], +r[2], +r[3], +r[4], +r[6]]); },
       ws: { url: 'wss://ws.kraken.com/v2', sub: { method: 'subscribe', params: { channel: 'ticker', symbol: ['BTC/USD'] } }, pick: (m) => m.channel === 'ticker' && m.data && m.data[0] && +m.data[0].last, ping: { method: 'ping' } } },
+    { name: 'Bitstamp', quote: 'BTC-USD', tf: { '15m': '900', '1h': '3600', '4h': '14400', '1D': '86400' },   // its REST sends no CORS header (2026-12-19), so a browser reaches it only if that changes
+      probe: 'https://www.bitstamp.net/api/v2/ticker/btcusd/', probeOk: (j) => j && +j.last > 0,
+      url: (b, n) => `https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=${b}&limit=${Math.min(n, 1000)}`,
+      rows: (j) => { const L = j && j.data && j.data.ohlc; if (!Array.isArray(L)) throw new Error('bitstamp'); return L.map((r) => [+r.timestamp, +r.open, +r.high, +r.low, +r.close, +r.volume]); },
+      ws: { url: 'wss://ws.bitstamp.net', sub: { event: 'bts:subscribe', data: { channel: 'live_trades_btcusd' } }, pick: (m) => m.event === 'trade' && m.data && +m.data.price } },
     { name: 'CoinGecko', quote: 'BTC-USD', tf: {}, every: 30000, price: true,
+      probe: 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd', probeOk: (j) => j && j.bitcoin && +j.bitcoin.usd > 0,
       url: () => 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd',
       px: (j) => { const p = j && j.bitcoin && +j.bitcoin.usd; if (!(p > 0)) throw new Error('coingecko'); return p; } },
   ];
+  const PRI = ['Binance'].concat(ALT.map((a) => a.name));
+  const srcGet = () => { try { return localStorage.getItem('mwlive.src1') || ''; } catch (e) { return ''; } }, srcPut = (v) => { try { localStorage.setItem('mwlive.src1', v); } catch (e) { /* storage off */ } };
+  const UP_MS = (() => { try { return +localStorage.getItem('mwlive.upms') || 300000; } catch (e) { return 300000; } })();   // the check for a higher exchange (a test may shorten it)
+  let pxAt = 0;   // when the last price arrived, from any source
   /* what each host answered from this device, for the panel under the status chip */
   const DIAG = new Map();
   const diagWhy = (e, ms) => (e && e.name === 'AbortError' ? `タイムアウト(${ms / 1000} 秒)` : e instanceof SyntaxError ? '届いたが形式が違う' : '届かない(DNS の遮断・接続の拒否・CORS のどれか)');
@@ -4428,11 +4450,11 @@ if (typeof module !== 'undefined') module.exports = TL;
       return j;
     } catch (e) { if (!e.http) diagSet(key, diagWhy(e, ms), performance.now() - t0); throw e; } finally { clearTimeout(to); }
   }
-  let altTimer = null, altIdx = 0, altName = '', altAt = 0, altVr = {}, altN = {}, altBase = {}, altBusy = false, altFailed = false;
-  let altWs = null, altWsName = '', altWsAt = 0, altWsPing = null;
+  let altTimer = null, upTimer = null, altIdx = 0, altName = '', altAt = 0, altVr = {}, altN = {}, altBase = {}, altBusy = false, altFailed = false, altFails = 0, altRetryT = null, altRetryK = 0;
+  let altWs = null, altWsName = '', altWsAt = 0, altWsPing = null, altWsT = null, altWsK = 0, binFails = 0;
   const altSrc = (n) => ALT.find((x) => x.name === n);
   const altStreaming = () => !!(altWs && altWsName === altName && Date.now() - altWsAt < 30000);
-  function altStop() { if (altTimer) clearInterval(altTimer); altTimer = null; altWsClose(); altName = ''; altAt = 0; altVr = {}; altN = {}; altFailed = false; }
+  function altStop() { if (altTimer) clearInterval(altTimer); if (upTimer) clearInterval(upTimer); if (altRetryT) clearTimeout(altRetryT); altTimer = upTimer = altRetryT = null; altWsClose(); altName = ''; altAt = 0; altVr = {}; altN = {}; altFailed = false; altFails = 0; altRetryK = 0; }
   function mergeAlt(tf, rows, short) {
     const B = S[tf], out = { ch: false, app: false, gap: false };
     if (!B.t.length) return out;
@@ -4501,10 +4523,10 @@ if (typeof module !== 'undefined') module.exports = TL;
       }
       dirty[tf] = true;
     }
-    lastPx = p;
+    lastPx = p; pxAt = Date.now();
     scheduleRecalc(app);
   }
-  function altWsClose() { if (altWsPing) clearInterval(altWsPing); altWsPing = null; const s = altWs; altWs = null; altWsName = ''; if (s) { try { s.close(); } catch (e) { /* closed */ } } }
+  function altWsClose() { if (altWsPing) clearInterval(altWsPing); if (altWsT) clearTimeout(altWsT); altWsPing = altWsT = null; const s = altWs; altWs = null; altWsName = ''; if (s) { try { s.close(); } catch (e) { /* closed */ } } }
   function altWsOpen(name) {
     const d = altSrc(name) && altSrc(name).ws;
     if (!d || (altWs && altWsName === name)) return;
@@ -4520,67 +4542,150 @@ if (typeof module !== 'undefined') module.exports = TL;
       const p = d.pick(m);
       if (!(p > 0)) return;
       altWsAt = Date.now();
-      if (!got) { got = true; diagSet(key, '届いた(流れている)', performance.now() - t0); snapTexts(); }
+      if (!got) { got = true; altWsK = 0; diagSet(key, '届いた(流れている)', performance.now() - t0); snapTexts(); }
       if (altName === name) tickAll(p);
     };
-    const down = (why) => { if (altWs !== s) return; diagSet(key, got ? '切れた(REST で続けます)' : why, performance.now() - t0); altWsClose(); snapTexts(); };
+    const down = (why) => {
+      if (altWs !== s) return;
+      diagSet(key, got ? '切れた(REST で続け、つなぎ直します)' : why, performance.now() - t0);
+      altWsClose(); snapTexts();
+      if (altName === name && mode === 'snapshot' && seq === loadSeq) altWsT = setTimeout(() => { altWsT = null; if (altName === name && !altWs) altWsOpen(name); }, Math.min(60000, 2000 * Math.pow(2, altWsK++)));   // 2 s, 4 s, ... up to 60 s
+    };
     s.onerror = () => down('届かない(DNS の遮断・接続の拒否のどちらか)');
     s.onclose = () => down('切れた');
     setTimeout(() => { if (altWs === s && !got) down('タイムアウト(10 秒)'); }, 10000);
   }
-  async function altTick(first) {
-    if (altBusy) return !!altName;
+  async function altRest(src, seq) {   // one REST round for one exchange: true when it answered
+    if (src.price) {
+      let p = null;
+      try { p = src.px(await probeJ(src.name, src.url(), 6000)); } catch (e) { /* failed */ }
+      if (seq !== loadSeq || mode !== 'snapshot' || !p) return false;
+      tickAll(p);
+      return true;
+    }
+    const tfs = TFS.filter((tf) => src.tf[tf] && S[tf].t.length);
+    const got = await Promise.all(tfs.map((tf, j) => (j === 0 ? probeJ(src.name, src.url(src.tf[tf], altN[tf] || 100), 6000) : fetchJ(src.url(src.tf[tf], altN[tf] || 100), 6000)).then(src.rows).catch(() => null)));
+    if (seq !== loadSeq || mode !== 'snapshot' || !got[0]) return false;   // the 15m bars decide whether this exchange answers
+    let ch = false, app = false;
+    const j1 = tfs.indexOf('1h');
+    if (!('v' in altVr) && j1 >= 0 && got[j1]) altVr.v = altRatio(got[j1]);
+    if (j1 >= 0 && got[j1]) for (const tf of TFS) if (!src.tf[tf] && S[tf].t.length) { const r = deriveAlt(tf, got[j1]); ch = ch || r.ch; app = app || r.app; }
+    tfs.forEach((tf, j) => { if (!got[j]) return; const r = mergeAlt(tf, got[j], (altN[tf] || 100) < 100); ch = ch || r.ch; app = app || r.app; altN[tf] = r.gap ? 100 : 3; });
+    const q = S['15m']; lastPx = q.c[q.c.length - 1]; pxAt = Date.now();
+    if (ch) scheduleRecalc(true);
+    return true;
+  }
+  function altUse(i) {   // move to exchange i: its candles are read again over what the previous one wrote, so the bars do not step
+    if (ALT[i].name !== altName) { altWsClose(); altWsK = 0; altVr = {}; altN = {}; }
+    altIdx = i; altName = ALT[i].name; altAt = Date.now(); altFailed = false; altFails = 0; altRetryK = 0;
+    srcPut(altName);
+    if (ALT[i].ws && !altWs) altWsOpen(altName);
+    snapTexts();
+  }
+  /* kind: 'start' = from altIdx down the list until one answers; 'timer' = the 10-second beat; 'now' = read the current one at once (back on screen, online) */
+  async function altTick(kind) {
+    if (altBusy || mode !== 'snapshot') return !!altName;
     const cur = altSrc(altName);
-    if (!first && cur && (altStreaming() ? Date.now() - altAt < 60000 : cur.every && Date.now() - altAt < cur.every - 1000)) return true;   // streaming: candles once a minute; CoinGecko: every 30 s
+    if (kind === 'timer') {
+      if (!cur) return false;
+      if (altStreaming() ? Date.now() - altAt < 60000 : cur.every && Date.now() - altAt < cur.every - 1000) return true;   // streaming: candles once a minute; CoinGecko: every 30 s
+    }
     altBusy = true;
     const seq = loadSeq;
     try {
-      for (let k = 0; k < ALT.length; k++) {
-        const i = (altIdx + k) % ALT.length, src = ALT[i];
-        if (altName && altName !== src.name) { altVr = {}; altN = {}; }
-        if (src.price) {
-          let p = null;
-          try { p = src.px(await probeJ(src.name, src.url(), 6000)); } catch (e) { /* the next one */ }
-          if (seq !== loadSeq || mode !== 'snapshot') return false;
-          if (!p) continue;
-          altIdx = i; altName = src.name; altAt = Date.now(); altFailed = false;
-          altWsClose(); tickAll(p); snapTexts();
-          return true;
-        }
-        const tfs = TFS.filter((tf) => src.tf[tf] && S[tf].t.length);
-        const got = await Promise.all(tfs.map((tf, j) => (j === 0 ? probeJ(src.name, src.url(src.tf[tf], altN[tf] || 100), 6000) : fetchJ(src.url(src.tf[tf], altN[tf] || 100), 6000)).then(src.rows).catch(() => null)));
+      if (kind !== 'start' && cur) {
+        if (cur.name !== altName) { altVr = {}; altN = {}; }
+        if (await altRest(cur, seq)) { altAt = Date.now(); altFails = 0; if (cur.ws && !altWs && !altWsT) altWsOpen(cur.name); snapTexts(); return true; }
         if (seq !== loadSeq || mode !== 'snapshot') return false;
-        if (!got[0]) continue;   // the 15m bars decide whether this exchange answers
-        let ch = false, app = false;
-        const j1 = tfs.indexOf('1h');
-        if (!('v' in altVr) && j1 >= 0 && got[j1]) altVr.v = altRatio(got[j1]);
-        if (j1 >= 0 && got[j1]) for (const tf of TFS) if (!src.tf[tf] && S[tf].t.length) { const r = deriveAlt(tf, got[j1]); ch = ch || r.ch; app = app || r.app; }
-        tfs.forEach((tf, j) => { if (!got[j]) return; const r = mergeAlt(tf, got[j], (altN[tf] || 100) < 100); ch = ch || r.ch; app = app || r.app; altN[tf] = r.gap ? 100 : 3; });
-        const q = S['15m']; lastPx = q.c[q.c.length - 1];
-        altIdx = i; altName = src.name; altAt = Date.now(); altFailed = false;
-        if (ch) scheduleRecalc(app || first);
-        if (src.ws && altWsName !== src.name) altWsOpen(src.name);
-        snapTexts();
-        return true;
+        if (altStreaming()) return true;   // the socket still brings prices: REST failures alone do not move us
+        if (++altFails < 3) { snapTexts(); return true; }
       }
-      altName = ''; altFailed = true; altWsClose(); snapTexts();
+      const from = kind === 'start' ? altIdx : (ALT.findIndex((a) => a.name === altName) + 1);
+      for (let k = 0; k < ALT.length; k++) {
+        const i = (from + k) % ALT.length, src = ALT[i];
+        if (src.name !== altName) { altVr = {}; altN = {}; }
+        if (await altRest(src, seq)) { altUse(i); return true; }
+        if (seq !== loadSeq || mode !== 'snapshot') return false;
+      }
+      altName = ''; altFailed = true; altWsClose(); snapTexts(); altRetry();
       return false;
     } finally { altBusy = false; }
   }
-  function altStart() {
+  function altRetry() {   // nothing answers: the whole race again after 2 s, 4 s, ... 60 s
+    if (altRetryT) clearTimeout(altRetryT);
+    const seq = loadSeq;
+    altRetryT = setTimeout(async () => {
+      altRetryT = null;
+      if (seq !== loadSeq || mode !== 'snapshot' || !altFailed) return;
+      const pick = await raceAll(state.sym);
+      if (seq !== loadSeq || mode !== 'snapshot') return;
+      if (pick && pick.name === 'Binance') { hostIdx = pick.hi; srcPut('Binance'); forceSnapshot = false; load(); return; }
+      if (pick && pick.name) { altIdx = Math.max(0, ALT.findIndex((a) => a.name === pick.name)); altTick('start'); return; }
+      altRetry();
+    }, Math.min(60000, 2000 * Math.pow(2, altRetryK++)));
+  }
+  async function upCheck() {   // every 5 minutes on a fallback: Binance first, then the exchanges above the current one
+    if (mode !== 'snapshot' || forceSnapshot || altBusy || state.sym !== 'BTCUSDT') return;
+    const seq = loadSeq;
+    const bin = await Promise.any(HOSTS.map((h, hi) => probeJ('Binance', `${h}/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=1`, 6000).then((j) => { if (!Array.isArray(j) || !j.length) throw 0; return hi; }))).catch(() => -1);
+    if (seq !== loadSeq || mode !== 'snapshot') return;
+    if (bin >= 0) { hostIdx = bin; srcPut('Binance'); forceSnapshot = false; load(); return; }   // back to Binance: every timeframe read again from it
+    const top = altName ? ALT.findIndex((a) => a.name === altName) : ALT.length;
+    for (let i = 0; i < top; i++) {
+      let ok = false;
+      try { ok = !!ALT[i].probeOk(await probeJ(ALT[i].name, ALT[i].probe, 6000)); } catch (e) { /* not yet */ }
+      if (seq !== loadSeq || mode !== 'snapshot') return;
+      if (ok && !altBusy) { altBusy = true; try { altVr = {}; altN = {}; if (await altRest(ALT[i], seq)) altUse(i); } finally { altBusy = false; } return; }
+    }
+  }
+  function altStart(pref, none) {
     altStop();
-    if (!snapInfo || state.sym !== 'BTCUSDT') return Promise.resolve(false);
-    for (const k of [...DIAG.keys()]) if (!/^Binance/.test(k)) DIAG.delete(k);
+    if (state.sym !== 'BTCUSDT' || forceSnapshot) return Promise.resolve(false);
     altBase = {}; for (const tf of TFS) altBase[tf] = S[tf].t.length ? S[tf].t[S[tf].t.length - 1] : Infinity;
-    altTimer = setInterval(() => altTick(false), 10000);
-    return altTick(true);
+    altIdx = Math.max(0, ALT.findIndex((a) => a.name === pref));
+    altTimer = setInterval(() => altTick('timer'), 10000);
+    upTimer = setInterval(upCheck, UP_MS);
+    if (none) { altFailed = true; snapTexts(); altRetry(); return Promise.resolve(false); }
+    return altTick('start');
+  }
+  /* start-up race: one small request to every host at once; the highest-priority exchange that answers wins (at most 6 s). The one used last time wins
+     after 1.6 s if nothing above it has answered by then. */
+  function raceAll(sym) {
+    return new Promise((resolve) => {
+      const t0 = Date.now(), last = srcGet(), C = HOSTS.map((h, hi) => ({ name: 'Binance', hi, url: `${h}/api/v3/klines?symbol=${sym}&interval=1m&limit=1`, ok: (j) => Array.isArray(j) && j.length > 0 }));
+      if (sym === 'BTCUSDT') for (const a of ALT) C.push({ name: a.name, hi: -1, url: a.probe, ok: a.probeOk });
+      const st = new Map();
+      for (const c of C) { if (!st.has(c.name)) st.set(c.name, { ok: null, left: 0, hi: -1, bad: 0 }); st.get(c.name).left++; }
+      let done = false, tA = null, tB = null;
+      const finish = (n) => { if (done) return; done = true; clearTimeout(tA); clearTimeout(tB); const x = n && st.get(n); resolve(n ? { name: n, hi: x.hi } : { name: null, bad: st.get('Binance').bad === HOSTS.length }); };
+      const decide = (final) => {
+        if (done) return;
+        for (const n of PRI) {
+          const x = st.get(n);
+          if (!x || x.ok === false) continue;
+          if (x.ok) return finish(n);
+          if (final) continue;
+          const r = last && st.get(last);
+          if (r && r.ok && Date.now() - t0 >= 1500) return finish(last);
+          return;   // something above is still on its way
+        }
+        finish(null);
+      };
+      for (const c of C) {
+        probeJ(c.name, c.url, 6000).then((j) => { if (!c.ok(j)) throw new Error('shape'); const x = st.get(c.name); if (!x.ok) { x.ok = true; x.hi = c.hi; } })
+          .catch((e) => { const x = st.get(c.name); if (e && e.message === 'HTTP 400') x.bad++; if (--x.left <= 0 && !x.ok) x.ok = false; })
+          .finally(() => decide(false));
+      }
+      tA = setTimeout(() => decide(false), 1600); tB = setTimeout(() => decide(true), 6100);
+    });
   }
   /* the diagnosis: tap the status chip */
   function diagRender() {
     const el = $('diagBody');
     if (!el) return;
     const rows = [...DIAG.entries()].map(([k, d]) => `${k}\n  ${d.res}・${d.ms} ms・${fmtJST(d.at / 1000).slice(6)}`);
-    const now = mode === 'live-ws' || mode === 'live-poll' ? 'いま: Binance のライブ' : mode === 'snapshot' ? (altName ? `いま: 価格は ${altName}(${altSrc(altName).quote})${altStreaming() ? '、流れ続け' : ''}` : 'いま: どの取引所にも届いていません') + `。前の足は ${snapInfo ? agoTxt(snapInfo.asof) : '-'}のスナップショット` : 'いま: ' + mode;
+    const q = mode === 'snapshot' && altName ? `(${altSrc(altName).quote})` : mode === 'live-ws' || mode === 'live-poll' ? '(BTC-USDT)' : '';
+    const now = 'いま: ' + $('statusText').textContent + q + (snapInfo ? `。長い足は ${agoTxt(snapInfo.asof)}のスナップショット` : '');
     el.textContent = now + '\n\n' + (rows.length ? rows.join('\n') : 'まだ試していません') + '\n\n「届かない」はブラウザからは DNS の遮断・接続の拒否・CORS を区別できません。暗号資産のドメインがまとめて届かないなら、端末や回線の DNS フィルタ(NextDNS など)が止めている可能性があります。';
   }
   function diagOpen() {
@@ -4598,24 +4703,42 @@ if (typeof module !== 'undefined') module.exports = TL;
   $('status').style.cursor = 'pointer';
   $('status').addEventListener('click', () => { const el = $('diagPanel'); if (el && !el.hidden) el.hidden = true; else diagOpen(); });
   // a socket that stays open but silent (sleep, network change): reconnect
-  setInterval(() => { if (ws && ws.readyState === 1 && Date.now() - lastMsg > 90000) { const s = ws; try { s.close(); } catch (e) { /* ignore */ } } }, 15000);
+  setInterval(() => {
+    if (ws && ws.readyState === 1 && Date.now() - lastMsg > 90000) { const s = ws; try { s.close(); } catch (e) { /* ignore */ } }
+    if (altWs && altWs.readyState === 1 && altWsAt && Date.now() - altWsAt > 90000 && altWs.onclose) altWs.onclose();   // quiet for 90 s: reconnect
+  }, 15000);
   let hiddenAt = 0;
+  function wake() {   // back on screen or back online: read the bars now and reopen the socket without waiting for the back-off
+    if (!ready || forceSnapshot) return;
+    if (mode === 'live-ws' || mode === 'live-poll' || mode === 'offline') {
+      TFS.forEach(resync);
+      if (!ws) { if (wsTimer) clearTimeout(wsTimer); wsTimer = null; wsRetry = 0; openWS(); }
+      if (!pollTimer && !ws) startPolling();
+    } else if (mode === 'snapshot') {
+      if (altFailed || !altName) { altRetryK = 0; altRetry(); return; }
+      altN = {}; altTick('now');
+      if (!altWs && altSrc(altName).ws) { if (altWsT) clearTimeout(altWsT); altWsT = null; altWsK = 0; altWsOpen(altName); }
+    }
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (hiddenAt && Date.now() - hiddenAt > 60000 && (mode === 'live-ws' || mode === 'live-poll' || mode === 'offline')) TFS.forEach(resync);
-    if (hiddenAt && Date.now() - hiddenAt > 60000 && altTimer) { altN = {}; altTick(false); }
+    if (hiddenAt && Date.now() - hiddenAt > 5000) wake();
   });
+  window.addEventListener('online', wake);
+  window.addEventListener('offline', () => snapTexts());
 
   // ---------------------------------------------------------------- load
   let altFirst = Promise.resolve(false);
   async function load() {
     altFirst = Promise.resolve(false);
     const seq = ++loadSeq, sym = state.sym;
-    ready = false; lastPx = null; hoverIdx = null; wsOpened = false;
+    ready = false; lastPx = null; hoverIdx = null; wsOpened = false; pxAt = 0; binFails = 0;
     closeWS(); stopPolling(); altStop();
     setMode('loading'); overlay('データを読み込んでいます…', false); $('banner').hidden = true;
     updateHeader();
-    let bars = null, snapErr = false;
+    let bars = null, snapErr = false, pick = null;
+    DIAG.clear();
+    const snapP = loadSnapshot().catch(() => null);   // in parallel: needed unless Binance wins
     if (!forceSnapshot) {
       const t0 = Date.now();
       connTry = 0;
@@ -4623,27 +4746,30 @@ if (typeof module !== 'undefined') module.exports = TL;
         if (seq !== loadSeq || ready) { clearInterval(tick); return; }
         const sec = Math.round((Date.now() - t0) / 1000);
         if (sec < 2) return;
-        $('overlayText').textContent = `取引所(Binance の公開 API)に接続しています… ${sec} 秒` + (connTry > 0 ? `(接続先 ${connTry + 1} / ${HOSTS.length})` : '') + '。応答がなければ、保存してあるスナップショットに切り替えます。';
+        $('overlayText').textContent = `接続先を探しています… ${sec} 秒(Binance と予備の取引所に同時に問い合わせ中)。`;
         $('btnSnapNow').hidden = false;
       }, 500);
-      try { bars = await loadLive(sym); if (seq !== loadSeq) return; snapInfo = null; }
-      catch (e) {
-        if (seq !== loadSeq) return;
-        clearInterval(tick);
-        if (e && e.bad) { setMode('error'); overlay(`「${sym}」は Binance 現物にありません。銘柄を選び直してください。`, false); return; }
-      }
+      pick = await raceAll(sym);
+      if (seq !== loadSeq) return;
+      if (pick.name === 'Binance') {
+        hostIdx = Math.max(0, pick.hi); srcPut('Binance');
+        try { bars = await loadLive(sym); if (seq !== loadSeq) return; snapInfo = null; }
+        catch (e) { if (seq !== loadSeq) return; if (e && e.bad) { clearInterval(tick); setMode('error'); overlay(`「${sym}」は Binance 現物にありません。銘柄を選び直してください。`, false); return; } pick = { name: null }; }
+      } else if (pick.bad && sym !== 'BTCUSDT') { clearInterval(tick); setMode('error'); overlay(`「${sym}」は Binance 現物にありません。銘柄を選び直してください。`, false); return; }
+      clearInterval(tick);
     }
     if (!bars) {
       $('overlayText').textContent = 'スナップショットを読み込んでいます…'; $('btnSnapNow').hidden = true;
-      try { const sn = await loadSnapshot(); if (seq !== loadSeq) return; bars = sn.bars; snapInfo = sn; if (okSym(sn.symbol)) state.sym = sn.symbol; }
-      catch (e) { snapErr = true; }
+      const sn = await snapP;
+      if (seq !== loadSeq) return;
+      if (sn) { bars = sn.bars; snapInfo = sn; if (okSym(sn.symbol)) state.sym = sn.symbol; } else snapErr = true;
     }
     if (seq !== loadSeq) return;
     if (!bars) { setMode('error'); overlay('取引所(Binance の公開 API)に接続できませんでした。ネットワークを確認して、もう一度試してください。', true); return; }
     S = bars;
     rvCache = null;
     EX = {}; EXsnap = snapInfo ? snapInfo.rvx : null;
-    if (!snapInfo) snapJ().then((j) => { if (j && j.rvx) { EXsnap = j.rvx; for (const k of Object.keys(EX)) if (EX[k] === null) delete EX[k]; if (ready && isRV()) refreshSeries(); } }).catch(() => {});   // FRED and other copies for the live page
+    if (!snapInfo) snapP.then((j) => j || Promise.reject()).then((j) => { if (j && j.rvx) { EXsnap = j.rvx; for (const k of Object.keys(EX)) if (EX[k] === null) delete EX[k]; if (ready && isRV()) refreshSeries(); } }).catch(() => {});   // FRED and other copies for the live page
     loadOnchain(snapInfo ? snapInfo.onchain : null).then(() => { if (seq === loadSeq && ready && isRV()) { setIndSeries(); updateBoard(); updateReadout(null); } });
     prec = precFor(S['1h'].c[S['1h'].c.length - 1]);
     computeAll();
@@ -4653,9 +4779,8 @@ if (typeof module !== 'undefined') module.exports = TL;
     if (snapInfo) {
       setMode('snapshot');
       $('symSel').disabled = true;
-      $('banner').hidden = false;
       snapTexts();
-      altFirst = altStart();
+      altFirst = altStart(pick && pick.name, !forceSnapshot && !(pick && pick.name));
     } else { $('symSel').disabled = false; setMode('live-poll'); startPolling(); openWS(); }   // polling runs until the socket is open
     applyTheme();
     setTf(state.tf, false);
