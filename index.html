@@ -4445,23 +4445,28 @@ if (typeof module !== 'undefined') module.exports = TL;
   const UP_MS = (() => { try { return +localStorage.getItem('mwlive.upms') || 300000; } catch (e) { return 300000; } })();   // the check for a higher exchange (a test may shorten it)
   let pxAt = 0;   // when the last price arrived, from any source
   /* a price from outside the page (the Artifact asks Claude once): only when no exchange is reachable; it goes into the last bar of every timeframe, no new bar */
-  let extQ = null, extBase = null;
+  let extQ = null;
+  /* The estimate never touches the bars: candles and indicators stay the saved data. It is a grey dotted line with a grey axis label.
+     Rejected when the article is older than the saved data, or farther from the saved close than the move the 1h ATR allows for the elapsed time. */
+  let extPL = null;
+  function extClear() { if (extPL) { try { candles.removePriceLine(extPL); } catch (e) { /* gone */ } extPL = null; } extQ = null; }
   function extPx(p, info) {
-    if (!(mode === 'snapshot' && !altName)) return 'live';
-    if (!ready) return 'notready';
-    if (!(p > 0)) return 'nan';
-    const H = S['1h'];
-    if (extBase == null) extBase = H.c[H.c.length - 1];
-    if (!(Math.abs(p / extBase - 1) <= 0.15)) return 'range';
-    for (const tf of TFS) {
-      const B = S[tf], n = B.t.length;
-      if (!n) continue;
-      B.h[n - 1] = Math.max(B.h[n - 1], p); B.l[n - 1] = Math.min(B.l[n - 1], p); B.c[n - 1] = p; dirty[tf] = true;
-      if (tf === state.tf) { const bar = { time: B.t[n - 1], open: B.o[n - 1], high: B.h[n - 1], low: B.l[n - 1], close: p }; if (rvHcolOn) { const col = hcolOf(B.t[n - 1]); bar.color = col; bar.wickColor = col; bar.borderColor = col; } candles.update(bar); }
-    }
-    lastPx = p; extQ = Object.assign({ p }, info || {});
-    scheduleRecalc(false); updateHeader(); snapTexts();
-    return 'ok';
+    if (!(mode === 'snapshot' && !altName)) return { res: 'live' };
+    if (!ready || !snapInfo) return { res: 'notready' };
+    if (!(p > 0)) return { res: 'nan' };
+    const H = S['1h'], n = H.c.length, base = H.c[n - 1], snapAt = snapInfo.asof, at = info && info.asof;
+    if (!(at > 0)) return { res: 'noasof' };
+    if (at < snapAt) return { res: 'older', at, snapAt };
+    let tr = 0, k = 0;
+    for (let i = Math.max(1, n - 14); i < n; i++) { tr += Math.max(H.h[i] - H.l[i], Math.abs(H.h[i] - H.c[i - 1]), Math.abs(H.l[i] - H.c[i - 1])); k++; }
+    const atrPct = k ? tr / k / base : 0, hrs = Math.max(0, (at - snapAt) / 3600), tol = Math.max(0.01, 3 * atrPct * Math.sqrt(hrs)), dev = p / base - 1;
+    if (!(Math.abs(dev) <= tol)) return { res: 'range', base, tol, dev, hrs };
+    extClear();
+    extPL = candles.createPriceLine({ price: p, color: '#8a8f98', lineWidth: 1, lineStyle: 1, axisLabelVisible: true, axisLabelColor: '#5d606b', axisLabelTextColor: '#ffffff', title: '概算' });
+    if (extPL.__ap) extPL.__ap({ axisLabelVisible: true, title: '概算' });   // the quiet skin strips axis labels; this one must show
+    extQ = Object.assign({ p }, info || {});
+    snapTexts();
+    return { res: 'ok', base, tol, dev, hrs };
   }
   /* what each host answered from this device, for the panel under the status chip */
   const DIAG = new Map();
@@ -4765,7 +4770,7 @@ if (typeof module !== 'undefined') module.exports = TL;
   async function load() {
     altFirst = Promise.resolve(false);
     const seq = ++loadSeq, sym = state.sym;
-    ready = false; lastPx = null; hoverIdx = null; wsOpened = false; pxAt = 0; binFails = 0; extQ = null; extBase = null;
+    ready = false; lastPx = null; hoverIdx = null; wsOpened = false; pxAt = 0; binFails = 0; extClear();
     closeWS(); stopPolling(); altStop();
     setMode('loading'); overlay('データを読み込んでいます…', false); $('banner').hidden = true;
     updateHeader();
