@@ -5574,6 +5574,80 @@ if (typeof module !== 'undefined') module.exports = TL;
     osc: (tf, nc) => { const B = S[tf || state.tf]; return ozCalc(B, nc == null ? B.c.length : nc); }, ozHindsight, oz: () => ozData(), get foc() { return foc; },
     focState: () => ({ on: FOC.on, ser: [...FOC.ser].map((s) => s.options().visible), pls: [...FOC.pls].map((pl) => { const o = pl.options(); return [o.lineVisible, o.axisLabelVisible]; }), mk: candles.markers().length }) };
 
+
+  // ---------------------------------------------------------------- Ask AI: the timeframe on screen, read by Sonnet through the relay (ask.overfit.ing holds the key)
+  const askLs = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, askPut = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* storage may be off */ } };
+  const ASK_URL = askLs('mwlive.askurl') || 'https://ask.overfit.ing/ask';
+  let askCtl = null;
+  function askShot() {   // the chart as seen: every canvas inside #mainchart (the library's and the layers'), at most 1280 px wide
+    const host = $('mainchart'), R = host.getBoundingClientRect(), sc = Math.min(window.devicePixelRatio || 1, 2, 1280 / Math.max(1, R.width)), cv = document.createElement('canvas');
+    cv.width = Math.round(R.width * sc); cv.height = Math.round(R.height * sc);
+    const g = cv.getContext('2d'); g.fillStyle = getComputedStyle(document.body).backgroundColor || '#131722'; g.fillRect(0, 0, cv.width, cv.height);
+    for (const c of host.querySelectorAll('canvas')) { const r = c.getBoundingClientRect(); if (!r.width || !r.height || getComputedStyle(c).display === 'none') continue; try { g.drawImage(c, (r.left - R.left) * sc, (r.top - R.top) * sc, r.width * sc, r.height * sc); } catch (e) { /* a tainted canvas: skip */ } }
+    return cv.toDataURL('image/jpeg', 0.8);
+  }
+  function askText() {
+    const tf = state.tf, B = S[tf], n = B.t.length, f = (x) => (x == null || !isFinite(x) ? '-' : (+x).toFixed(prec)), L = [];
+    const src = mode === 'live-ws' || mode === 'live-poll' ? 'Binance のライブ' : mode === 'snapshot' ? (altName ? `価格は ${altName}、それより前は ${agoTxt(snapInfo.asof)}のスナップショット` : `${agoTxt(snapInfo.asof)}のスナップショット`) : mode;
+    L.push(`銘柄 ${state.sym} / 時間足 ${tf} / データ ${src} / いま ${fmtJST(Date.now() / 1000)} JST`);
+    L.push(`最新値 ${f(lastPx != null ? lastPx : B.c[n - 1])}(最後の足は ${fmtJST(B.t[n - 1])} JST に始まり、まだ確定していません)`);
+    const vr = main.timeScale().getVisibleLogicalRange();
+    if (vr) { const a = Math.max(0, Math.floor(vr.from)), b = Math.min(n - 1, Math.ceil(vr.to)); let hi = -Infinity, lo = Infinity, ih = a, il = a; for (let i = a; i <= b; i++) { if (B.h[i] > hi) { hi = B.h[i]; ih = i; } if (B.l[i] < lo) { lo = B.l[i]; il = i; } } L.push(`画面に見えている範囲 ${fmtJST(B.t[a])}〜${fmtJST(B.t[b])} JST(${b - a + 1} 本)、その高値 ${f(hi)}(${fmtJST(B.t[ih])})、安値 ${f(lo)}(${fmtJST(B.t[il])})`); }
+    const cc = calc[tf] && calc[tf].sst, rsi = cc && cc.rsi;
+    if (rsi && rsi.length) L.push(`RSI(14) ${(+rsi[rsi.length - 1]).toFixed(1)}(1 本前 ${(+rsi[rsi.length - 2]).toFixed(1)})`);
+    try { const c2 = c2Data(); if (c2 && c2.zones && c2.zones.length) { L.push('価格の合流(根拠が重なる帯、強い順):'); for (const z of c2.zones.slice(0, 6)) L.push(`  ${f(z.lo)}〜${f(z.hi)} 根拠 ${z.n} 種: ${[...new Set(z.ev.map((e) => c2Lab(e[1], e[2])))].join('、')}`); } } catch (e) { /* none */ }
+    try { const T = tlData(), tN = B.t[n - 1]; if (T && T.tl && T.tl.length) { L.push('トレンドライン(自動):'); for (const q of T.tl.slice(0, 8)) L.push(`  ${q.name}の${q.side === 'sup' ? '支え' : '重し'} いまの値 ヒゲ基準 ${f(TL.value(q.w, tN))}${q.c ? ' / 終値基準 ' + f(TL.value(q.c, tN)) : ''}、接触 ${q.touch} 回${q.broken ? '、終値で抜けた' : ''}`); } } catch (e) { /* none */ }
+    const K = Math.min(80, n);
+    L.push(`直近 ${K} 本(古い順。時刻 JST, 始値, 高値, 安値, 終値, 出来高):`);
+    for (let i = n - K; i < n; i++) L.push(`${fmtJST(B.t[i])},${f(B.o[i])},${f(B.h[i])},${f(B.l[i])},${f(B.c[i])},${Math.round(B.v[i])}`);
+    return L.join('\n');
+  }
+  function askPanel() {
+    let el = $('askPanel');
+    if (el) return el;
+    el = document.createElement('div'); el.id = 'askPanel';
+    el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:60;max-height:62vh;display:flex;flex-direction:column;background:var(--bg,#131722);color:var(--ink,#d1d4dc);border-top:1px solid var(--line,#2a2e39);box-shadow:0 -6px 18px rgba(0,0,0,.35);font-size:14px;line-height:1.65';
+    el.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:8px 12px 4px"><b id="askTitle" style="font-size:13px;font-weight:600;color:var(--muted,#787b86)">AI</b><span style="flex:1"></span><button type="button" id="askAgain" class="chipbtn" hidden>もう一度</button><button type="button" id="askClose" class="chipbtn" aria-label="閉じる">×</button></div>' +
+      '<div id="askPass" hidden style="padding:4px 12px 10px"><input id="askPassIn" type="password" autocomplete="off" placeholder="合言葉" style="width:60%;padding:6px 8px;background:transparent;color:inherit;border:1px solid var(--line,#2a2e39);border-radius:4px"> <button type="button" id="askPassOk" class="chipbtn">送る</button></div>' +
+      '<div id="askBody" style="overflow:auto;padding:2px 12px 14px;white-space:pre-wrap"></div>';
+    document.body.appendChild(el);
+    $('askClose').addEventListener('click', () => { if (askCtl) askCtl.abort(); el.hidden = true; });
+    $('askAgain').addEventListener('click', () => askRun());
+    $('askPassOk').addEventListener('click', () => { const v = $('askPassIn').value.trim(); if (!v) return; askPut('mwlive.askpass', v); $('askPass').hidden = true; askRun(); });
+    $('askPassIn').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') $('askPassOk').click(); });
+    return el;
+  }
+  async function askRun() {
+    if (!ready) return;
+    const el = askPanel(), body = $('askBody'), pass = askLs('mwlive.askpass');
+    el.hidden = false; $('askAgain').hidden = true; $('askTitle').textContent = `AI · ${state.tf}`;
+    if (!pass) { $('askPass').hidden = false; body.textContent = ''; $('askPassIn').focus(); return; }
+    if (askCtl) askCtl.abort();
+    const ctl = askCtl = new AbortController(), tf = state.tf;
+    body.textContent = '読んでいます…';
+    let image = null; try { image = askShot(); } catch (e) { /* text only */ }
+    try {
+      const r = await fetch(ASK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pass, tf, text: askText(), image }), signal: ctl.signal });
+      if (r.status === 401) { askPut('mwlive.askpass', ''); $('askPass').hidden = false; body.textContent = '合言葉が違います'; return; }
+      if (!r.ok || !r.body) { body.textContent = (await r.text().catch(() => '')) || `AI に繋がりませんでした(${r.status})`; return; }
+      const rd = r.body.getReader(), dec = new TextDecoder();
+      let out = '';
+      for (;;) { const { done, value } = await rd.read(); if (done) break; out += dec.decode(value, { stream: true }); body.textContent = out; }
+      if (!out) body.textContent = '答えが空でした';
+    } catch (e) { if (e && e.name === 'AbortError') return; body.textContent = 'AI の中継(ask.overfit.ing)に繋がりませんでした'; }
+    finally { if (askCtl === ctl) { askCtl = null; $('askAgain').hidden = false; } }
+  }
+  let askTries = 0;
+  const askPlace = setInterval(() => {   // the AI button sits just before ↻, wherever the skin moves ↻ (checked for a few seconds)
+    const ref = $('btnRefresh'), have = $('btnAsk');
+    if (++askTries > 20) clearInterval(askPlace);
+    if (!ref) return;
+    if (have) { if (have.nextSibling !== ref) ref.parentNode.insertBefore(have, ref); return; }
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'btnAsk'; b.className = ref.className.replace(/\bspin\b/, ''); b.textContent = 'AI'; b.title = '表示中の時間足を AI に読ませる'; b.setAttribute('aria-label', 'AI に分析させる');
+    b.style.cssText = 'font-size:12px;font-weight:600;width:auto;min-width:28px;padding:0 6px';
+    ref.parentNode.insertBefore(b, ref);
+    b.addEventListener('click', askRun);
+  }, 250);
   window.__mw = { state, setAnalyst, rvLong, get OC() { return OC; }, get S() { return S; }, get calc() { return calc; }, get G() { return G; }, get mode() { return mode; }, main, low, candles, X, Y, vrvpNow, dropWS: () => { if (ws) ws.close(); }, get wsOpens() { return wsOpens; } };
   load();
 })();
