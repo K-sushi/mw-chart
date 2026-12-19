@@ -4260,9 +4260,11 @@ if (typeof module !== 'undefined') module.exports = TL;
         badge = `価格 ${altName} ${a.quote}(${how}) · ${hist}`;
         if (snapInfo) banner = `Binance に届かないため、価格は ${altName}(${a.quote}、${how === 'WS' ? 'WebSocket で流れ続け' : how})から取っています。指標の元になる長い足は ${fmtJST(snapInfo.asof)} JST(${snapA})のスナップショットまでで、その後の足は ${altName} の値です。${a.price ? '(CoinGecko は価格だけなので、出来高は入りません)' : ''}`;
       } else if (altFailed) {
-        t = snapInfo ? `どの取引所にも届きません(${snapA}のスナップショット)` : `どの取引所にも届きません${age ? '(最後の値 ' + age + ')' : ''}`; cls = 'warn';
-        badge = snapInfo ? `どの取引所にも届きません · ${snapA}のスナップショット` : 'どの取引所にも届きません';
-        banner = `Binance・Bybit・OKX・Coinbase・Kraken・Bitstamp・CoinGecko のどれにも届きません。${snapInfo ? `${fmtJST(snapInfo.asof)} JST(${snapA})のスナップショットを表示しています。` : ''}2 秒から 60 秒の間隔で試し続けます。状態表示をタップすると、接続先ごとの結果が出ます。`;
+        const sb = sandboxed();
+        if (sb) { t = snapInfo ? `このページは外部に繋げません(${snapA}のスナップショット)` : 'このページは外部に繋げません'; cls = 'warn'; badge = snapInfo ? `外部に繋げないページ · ${snapA}のスナップショット` : '外部に繋げないページ'; banner = `このページは、ブラウザの中で外部への通信が止められています(ページの通信制限に止められました。Claude の Artifact の中で開いた場合です)。${snapInfo ? `${fmtJST(snapInfo.asof)} JST(${snapA})のスナップショットを表示しています。` : ''}${elsewhere()}`; }
+        else t = snapInfo ? `どの取引所にも届きません(${snapA}のスナップショット)` : `どの取引所にも届きません${age ? '(最後の値 ' + age + ')' : ''}`; cls = 'warn';
+        if (!sb) badge = snapInfo ? `どの取引所にも届きません · ${snapA}のスナップショット` : 'どの取引所にも届きません';
+        if (!sb) banner = `Binance・Bybit・OKX・Coinbase・Kraken・Bitstamp・CoinGecko のどれにも届きません。${snapInfo ? `${fmtJST(snapInfo.asof)} JST(${snapA})のスナップショットを表示しています。` : ''}2 秒から 60 秒の間隔で試し続けます。状態表示をタップすると、接続先ごとの結果が出ます。`;
       } else if (snapInfo && forceSnapshot) {
         t = `スナップショット ${fmtJST(snapInfo.asof)} JST(${snapA})`; cls = 'warn'; badge = `スナップショット ${fmtJST(snapInfo.asof)} JST · ${snapA}`;
         banner = `スナップショット(${fmtJST(snapInfo.asof)} JST、${snapA})を表示しています。`;
@@ -4438,6 +4440,11 @@ if (typeof module !== 'undefined') module.exports = TL;
   /* what each host answered from this device, for the panel under the status chip */
   const DIAG = new Map();
   const diagWhy = (e, ms) => (e && e.name === 'AbortError' ? `タイムアウト(${ms / 1000} 秒)` : e instanceof SyntaxError ? '届いたが形式が違う' : '届かない(DNS の遮断・接続の拒否・CORS のどれか)');
+  const PAGES_URL = 'https://k-sushi.github.io/mw-chart/';
+  let cspHit = 0;   // the page's own content policy refused a connection (the Artifact sandbox): a sure sign, unlike timing
+  document.addEventListener('securitypolicyviolation', (e) => { if (/^connect-src|^default-src/.test(e.effectiveDirective || e.violatedDirective || '')) cspHit++; });
+  const sandboxed = () => cspHit > 0;
+  const elsewhere = () => (/github\.io$/.test(location.hostname) ? '' : `ライブ価格は ${PAGES_URL} で見られます。`);
   function diagSet(key, res, ms) { DIAG.set(key, { res, ms: Math.round(ms || 0), at: Date.now() }); if ($('diagPanel') && !$('diagPanel').hidden) diagRender(); }
   async function probeJ(key, url, ms) {
     try { key += ' ' + new URL(url).host; } catch (e) { /* keep */ }
@@ -4686,7 +4693,7 @@ if (typeof module !== 'undefined') module.exports = TL;
     const rows = [...DIAG.entries()].map(([k, d]) => `${k}\n  ${d.res}・${d.ms} ms・${fmtJST(d.at / 1000).slice(6)}`);
     const q = mode === 'snapshot' && altName ? `(${altSrc(altName).quote})` : mode === 'live-ws' || mode === 'live-poll' ? '(BTC-USDT)' : '';
     const now = 'いま: ' + $('statusText').textContent + q + (snapInfo ? `。長い足は ${agoTxt(snapInfo.asof)}のスナップショット` : '');
-    el.textContent = now + '\n\n' + (rows.length ? rows.join('\n') : 'まだ試していません') + '\n\n「届かない」はブラウザからは DNS の遮断・接続の拒否・CORS を区別できません。暗号資産のドメインがまとめて届かないなら、端末や回線の DNS フィルタ(NextDNS など)が止めている可能性があります。';
+    el.textContent = now + '\n\n' + (rows.length ? rows.join('\n') : 'まだ試していません') + (sandboxed() ? '\n\nこのページの通信制限(Content Security Policy)が外部への接続を止めています。回線や DNS の問題ではありません。Claude の Artifact の中で開いた場合はこうなります。' + elsewhere() : '') + '\n\n「届かない」はブラウザからは DNS の遮断・接続の拒否・CORS を区別できません。暗号資産のドメインがまとめて届かないなら、端末や回線の DNS フィルタ(NextDNS など)が止めている可能性があります。';
   }
   function diagOpen() {
     let el = $('diagPanel');
@@ -4895,6 +4902,7 @@ if (typeof module !== 'undefined') module.exports = TL;
     const px = lastPx;
     toast(mode === 'live-ws' || mode === 'live-poll' ? `最新に更新しました(Binance)。${$('pxLast').textContent}`
       : mode === 'snapshot' && altName ? `Binance に繋がらず、価格は ${altName}(${altSrc(altName).quote})から取りました。${fmtP(px)}`
+      : mode === 'snapshot' && snapInfo && sandboxed() ? `このページは外部に繋げません。${agoTxt(snapInfo.asof)}のスナップショットです(状態をタップで詳細)`
       : mode === 'snapshot' && snapInfo ? `どの取引所にも届きません。${agoTxt(snapInfo.asof)}のスナップショットです(状態をタップで詳細)`
       : '取引所にもスナップショットにも繋がりませんでした');
   });
